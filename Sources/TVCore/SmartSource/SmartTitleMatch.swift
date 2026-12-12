@@ -51,7 +51,7 @@ public enum SmartTitleMatch {
 
     /// Words that describe a copy rather than the work.
     static let noise = try! NSRegularExpression(pattern:
-        #"(?i)(4k|2160p?|1080[pi]?|720p?|480p?|uhd|fhd|hdr10\+?|hdr|dolby\s*vision|杜比视界|蓝光|藍光|超清|高清|标清|国语|國語|粤语|粵語|中字|双语|雙語|完结|完結|全集|未删减|未刪減|tc|hd)"#)
+        #"(?i)(4k|2160p?|1080[pi]?|720p?|480p?|uhd|fhd|hdr10\+?|hdr|dolby\s*vision|杜比视界|蓝光|藍光|超清|高清|标清|国语|國語|粤语|粵語|中字|双语|雙語|完结|完結|全集|未删减|未刪減|(?<![a-z0-9])(?:tc|hd)(?![a-z0-9]))"#)
     static let seasonWords = try! NSRegularExpression(pattern:
         #"(?i)第\s*([0-9一二三四五六七八九十两]+)\s*[季部]|\bs(?:eason)?\s*0*([0-9]{1,2})\b"#)
 
@@ -60,9 +60,10 @@ public enum SmartTitleMatch {
         for pattern in [seasonWords, noise] {
             text = pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
         }
-        // Brackets hold notes ([更新至10集], (2024)); what is left is the name.
-        text = text.replacingOccurrences(of: #"[\[\(（【《「][^\]\)）】》」]*[\]\)）】》」]"#, with: " ", options: .regularExpression)
-        return String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        func letters(_ text: String) -> String { String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }) }
+        // Brackets hold notes ([更新至10集], (2024)); what is left is the name, unless the name itself is bracketed (《三体》).
+        let unbracketed = letters(text.replacingOccurrences(of: #"[\[\(（【「][^\]\)）】」]*[\]\)）】」]"#, with: " ", options: .regularExpression))
+        return unbracketed.isEmpty ? letters(text) : unbracketed
     }
 
     public static func season(in title: String) -> Int? {

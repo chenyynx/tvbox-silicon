@@ -3353,10 +3353,12 @@ import CoreAudio
         transfer = next
         #if !os(tvOS)
         // Smart source: what this second of playback says about the source (Docs/smart-source.md).
+        // A wait counts as a stall only once nothing is being sought or restored (as `reopenIfSilent` reads it).
         SmartPlaybackCenter.shared.engine?.tick(
-            waiting: player.timeControlStatus == .waitingToPlayAtSpecifiedRate && player.reasonForWaitingToPlay == .toMinimizeStalls,
-            playing: player.timeControlStatus == .playing, received: next.bytesPerSecond, required: next.required,
-            presentation: item.presentationSize)
+            waiting: item.status == .readyToPlay && player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                && player.reasonForWaitingToPlay == .toMinimizeStalls && pendingResume == nil && !restoringPosition && !seekingSegment,
+            playing: player.timeControlStatus == .playing, position: player.currentTime().seconds, ahead: bufferedAhead(),
+            received: next.bytesPerSecond, required: next.required, presentation: item.presentationSize)
         #endif
         #if DEBUG
         if QALaunch.page?.hasPrefix("play-source:") == true || QALaunch.page == "resume-last" || UserDefaults.standard.string(forKey: "qaPlay") != nil
@@ -3428,6 +3430,9 @@ import CoreAudio
         return text
     }
     func stop() {
+        #if !os(tvOS)
+        SmartPlaybackCenter.shared.suspend()
+        #endif
         replaySeek?.cancel(); replaySeek = nil
         replaySeekTarget = nil; replaySeekID = nil
         replayOffset = 0

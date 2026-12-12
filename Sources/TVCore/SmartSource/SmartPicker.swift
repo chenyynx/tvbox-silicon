@@ -96,8 +96,9 @@ public enum SmartPicker {
         let tierA = qa?.tier ?? .unknown, tierB = qb?.tier ?? .unknown
         switch mode {
         case .smooth:
-            let x = smoothness(a.candidate.score), y = smoothness(b.candidate.score)
-            if abs(x - y) > 5 { return x > y }
+            // In steps of 5 points: closer than that counts as equal, and the order stays consistent.
+            let x = Int(smoothness(a.candidate.score) / 5), y = Int(smoothness(b.candidate.score) / 5)
+            if x != y { return x > y }
             if tierA != tierB { return tierA > tierB }
             return a.candidate.score.total > b.candidate.score.total
         case .quality:

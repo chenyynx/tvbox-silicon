@@ -387,13 +387,13 @@ public actor HLSProxy {
     }
 
     /// A segment's answer, up to its headers: two tries of 20 s for a connection that drops or a 502, 503 or 504.
-    private func open(_ url: URL, range: String?) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+    private func open(_ url: URL, range: String?, headers custom: [String: String]? = nil) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         var attempt = 0
         while true {
             attempt += 1
             do {
                 var request = URLRequest(url: HostRedirects.shared.rewrite(url), timeoutInterval: 20)
-                headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+                (custom ?? headers).forEach { request.setValue($1, forHTTPHeaderField: $0) }
                 if let range { request.setValue(range, forHTTPHeaderField: "Range") }
                 let (stream, reply) = try await URLSession.shared.bytes(for: request)
                 guard let response = reply as? HTTPURLResponse else { stream.task.cancel(); throw URLError(.badServerResponse) }
@@ -664,23 +664,29 @@ public actor HLSProxy {
     }
 
     /// A segment, passed on as it comes. Only an image prefix needs the full inspection window.
-    private func relay(_ connection: NWConnection, url: URL, range: String?, head: Bool, stitched: Bool = false) async {
+    private func relay(_ connection: NWConnection, url: URL, range: String?, head: Bool,
+                       stitched: SmartStitch.Alternate? = nil) async {
         // A segment's byte range (`#EXT-X-BYTERANGE`) is asked of the server: not the whole file each time.
         let forwarded = range == nil || range == "0-" ? nil : range.map { "bytes=" + $0 }
-        // Smart source's segment failover (`SmartStitch`): another source's copy of the same segment, once.
-        let alternate = stitched || forwarded != nil ? nil : SmartStitch.shared.alternate(for: url)
+        // Smart source's segment failover (`SmartStitch`): another source's copy of the same segment, once, for a whole
+        // segment only.
+        let alternate = stitched != nil || forwarded != nil ? nil : SmartStitch.shared.alternate(for: url)
         let stream: URLSession.AsyncBytes, response: HTTPURLResponse
-        do { (stream, response) = try await open(url, range: forwarded) }
+        do { (stream, response) = try await open(stitched?.url ?? url, range: forwarded, headers: stitched?.headers) }
         catch {
-            if let alternate { repaired("stitch", host: url.host(), detail: alternate.host()); return await relay(connection, url: alternate, range: range, head: head, stitched: true) }
+            let cancelled = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+            if let alternate, !cancelled {
+                repaired("stitch", host: url.host(), detail: alternate.url.host())
+                return await relay(connection, url: url, range: range, head: head, stitched: alternate)
+            }
             fail(connection, url: url, error); return
         }
-        let host = url.host()
+        let host = (stitched?.url ?? url).host()
         guard (200..<300).contains(response.statusCode) else {
             stream.task.cancel()
-            if let alternate {
+            if let alternate, !Task.isCancelled {
                 repaired("stitch", host: host, detail: "status=\(response.statusCode)")
-                return await relay(connection, url: alternate, range: range, head: head, stitched: true)
+                return await relay(connection, url: url, range: range, head: head, stitched: alternate)
             }
             stats.failed(host, status: response.statusCode, message: nil)
             send(connection, code: (400..<600).contains(response.statusCode) ? response.statusCode : 502, data: Data()); return

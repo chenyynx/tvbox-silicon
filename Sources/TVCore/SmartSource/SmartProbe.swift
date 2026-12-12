@@ -19,6 +19,8 @@ public actor SmartProbe {
         /// Where the media playlist was read from: its segments' addresses are relative to it.
         public var mediaBase: URL?
         public var adBreaks: Int
+        /// The media playlist as served, ads included: the player's timeline when it doesn't cut them.
+        public var raw: SmartHLS.Media?
         /// Bits per second one segment (or the first megabytes of a file) came at.
         public var speed: Double?
         public var duration: Double? { media.map { $0.total } }
@@ -31,7 +33,7 @@ public actor SmartProbe {
     static let sampleBytes = 2_000_000
 
     private var cache: [String: (at: Date, result: Result)] = [:]
-    private let session: URLSession
+    private nonisolated let session: URLSession
 
     public init(session: URLSession? = nil) {
         if let session { self.session = session; return }
@@ -58,7 +60,13 @@ public actor SmartProbe {
             group.cancelAll()
             return first
         }
-        if let result { cache[url.absoluteString] = (Date(), result) }
+        if let result {
+            let now = Date()
+            // Signed addresses rarely repeat: drop what expired, and keep at most 100.
+            cache = cache.filter { now.timeIntervalSince($0.value.at) < Self.lifetime }
+            if cache.count >= 100, let oldest = cache.min(by: { $0.value.at < $1.value.at })?.key { cache[oldest] = nil }
+            cache[url.absoluteString] = (now, result)
+        }
         return result
     }
 
@@ -86,7 +94,7 @@ public actor SmartProbe {
         guard let text = HLSSanitizer.text(data), text.contains("#EXT") else {
             // Not a playlist: a file. Its first bytes time the connection; its picture is the player's to tell.
             let speed = measureSpeed ? Self.speed(bytes: data.count, seconds: response.seconds) : nil
-            return Result(url: url, variants: [], media: nil, mediaBase: nil, adBreaks: 0, speed: speed)
+            return Result(url: url, variants: [], media: nil, mediaBase: nil, adBreaks: 0, raw: nil, speed: speed)
         }
         var variants: [SmartQuality] = [], mediaText: String? = text, mediaBase = base
         if SmartHLS.isMaster(text) {
@@ -109,33 +117,22 @@ public actor SmartProbe {
                 speed = Self.speed(bytes: body.count, seconds: answer.seconds)
             }
         }
-        return Result(url: url, variants: variants, media: media.map { SmartHLS.content($0, base: mediaBase) }, mediaBase: mediaBase, adBreaks: ads, speed: speed)
+        return Result(url: url, variants: variants, media: media.map { SmartHLS.content($0, base: mediaBase) }, mediaBase: mediaBase, adBreaks: ads, raw: media, speed: speed)
     }
 
     struct Answer { var url: URL?; var seconds: Double }
 
-    /// Reads at most `limit` bytes, timing from the request to the last byte read.
-    func fetch(_ url: URL, headers: [String: String], limit: Int) async throws -> (Data, Answer) {
+    /// Reads at most `limit` bytes, timing from the request to the end of the answer. A host that ignores the range
+    /// sends the whole file, which the session's time limit cuts off.
+    nonisolated func fetch(_ url: URL, headers: [String: String], limit: Int) async throws -> (Data, Answer) {
         var request = URLRequest(url: url, timeoutInterval: Self.timeout)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        // Hosts that honour a range send only the sample; the rest are cut off once it has arrived.
+        // Hosts that honour a range send only the sample.
         if limit <= Self.sampleBytes { request.setValue("bytes=0-\(limit - 1)", forHTTPHeaderField: "Range") }
         let started = Date()
-        #if canImport(Darwin)
-        let (bytes, response) = try await session.bytes(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw URLError(.badServerResponse) }
-        var data = Data()
-        data.reserveCapacity(min(limit, 1 << 20))
-        for try await byte in bytes {
-            data.append(byte)
-            if data.count >= limit { break }
-        }
-        return (data, Answer(url: response.url, seconds: Date().timeIntervalSince(started)))
-        #else
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw URLError(.badServerResponse) }
-        return (data.prefix(limit), Answer(url: response.url, seconds: Date().timeIntervalSince(started)))
-        #endif
+        return (data.count > limit ? data.prefix(limit) : data, Answer(url: response.url, seconds: Date().timeIntervalSince(started)))
     }
 
     /// Bits per second; nil for too little data to judge (under 64 KB, where latency dominates).

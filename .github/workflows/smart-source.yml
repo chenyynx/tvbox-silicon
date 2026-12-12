@@ -12,7 +12,7 @@ on:
         default: true
 concurrency:
   group: smart-source-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 env:
   APP_ID: com.chenyynx.yingxia.smart
 jobs:
@@ -39,11 +39,12 @@ jobs:
             ~/Library/Caches/tvbox-libass
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: Smart source tests
-        run: swift test --filter 'SmartSource' 2>&1 | tee smart-tests.log
+        run: set -o pipefail; swift test --filter 'SmartSource' 2>&1 | tee smart-tests.log
       - name: Fault-injection end-to-end
         run: |
           python3 Tools/smart-source-faults/server.py --port 8931 &
           sleep 2
+          set -o pipefail
           SMART_FAULT_SERVER=http://127.0.0.1:8931 swift test --filter 'SmartSourceEndToEnd' 2>&1 | tee e2e.log
       - name: Every TVCore test (regressions)
         continue-on-error: true

@@ -83,7 +83,8 @@ public enum SourceTitleMatch {
     /// unlisted ones last), then each source's own order.
     /// With `score` (smart source, Docs/smart-source.md), the better-scored source comes before the Watch Now order.
     public static func ranked(_ candidates: [Candidate], sourceOrder: [String: Int], score: ((Candidate) -> Double)? = nil) -> [Candidate] {
-        let points = score.map { score in Dictionary(candidates.map { ($0.id, -Int((score($0) * 10).rounded())) }) { first, _ in first } } ?? [:]
+        // In 10-point steps: sources that score alike keep the viewer's own order.
+        let points = score.map { score in Dictionary(candidates.map { ($0.id, -Int(score($0) / 10)) }) { first, _ in first } } ?? [:]
         return candidates.sorted { lhs, rhs in
             let left = (lhs.laterSeason ?? 0, lhs.year.rawValue, points[lhs.id] ?? 0, sourceOrder[lhs.site.key] ?? .max, lhs.position)
             let right = (rhs.laterSeason ?? 0, rhs.year.rawValue, points[rhs.id] ?? 0, sourceOrder[rhs.site.key] ?? .max, rhs.position)

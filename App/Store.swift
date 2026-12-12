@@ -1587,16 +1587,23 @@ import TVCore
         sourceOrder.save(sites, origin: config.origin)
     }
 
+    @ObservationIgnored private var smartCheckupScheduled = false
+
     /// Smart source's automatic checkup (Settings › Smart Source): every few days, a minute after launch, Check Sources
     /// runs once, so dead sources are found and the ones that came back return to search.
     func scheduleSmartCheckup() {
         let days = SmartSourceSettings.checkupDays()
-        guard SmartSourceSettings.enabled(), days > 0 else { return }
+        guard SmartSourceSettings.enabled(), days > 0, !smartCheckupScheduled else { return }
         let key = "smartSource.lastCheckup"
         let last = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
         guard Date().timeIntervalSince(last) >= Double(days) * 86400 else { return }
+        smartCheckupScheduled = true
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(60))
+            // Not over playback, and not on cellular: a check asks every source.
+            while let self, self.playing != nil || SmartSourceStore.shared.network == .cellular {
+                try? await Task.sleep(for: .seconds(60))
+            }
             guard let self, self.subscription != nil, !self.sourceCheck.running else { return }
             UserDefaults.standard.set(Date(), forKey: key)
             self.checkSources()
@@ -2043,7 +2050,7 @@ import TVCore
     func switchSource(to candidate: SourceTitleMatch.Candidate, from channel: Channel, position: Double?,
                       failed: ((String) -> Void)? = nil) {
         guard playing == channel, let config = subscription, let context = channel.historyContext,
-              let catalog = catalog(for: channel) else { return }
+              let catalog = catalog(for: channel) else { failed?(L10n.text("No other source has this title.")); return }
         sourceSwitchTask?.cancel()
         switchingSource = candidate.id; sourceSwitchError = nil
         let client = CatalogClient(site: candidate.site, origin: config.origin, jarURL: config.spiderURL).applying(config)

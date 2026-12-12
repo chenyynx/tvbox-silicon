@@ -28,8 +28,8 @@ public enum SmartSourceSettings {
     public static let checkupChoices = [0, 1, 3, 7, 14]
 }
 
-/// The tier the viewer locked for a title in the player's quality menu: kept per title (`Channel.skipScope`, the history's
-/// key), so every episode and source of it plays in that tier. Automatic removes it.
+/// The tier the viewer locked for a title in the player's quality menu: kept per title (its normalized name and season,
+/// whichever source plays it), so every episode and source of it plays in that tier. Automatic removes it.
 public enum SmartQualityLock {
     static let key = "smartSource.qualityLocks"
 

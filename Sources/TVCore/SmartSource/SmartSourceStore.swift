@@ -11,9 +11,16 @@ import Network
 @MainActor @Observable public final class SmartSourceStore {
     public static let shared = SmartSourceStore(database: LookupDatabase.shared)
 
-    public enum Request: Sendable { case search, detail }
+    public enum Request: Sendable {
+        case search, detail
+        /// Check Sources' home-page request: an answer shows the source is alive; a failure says nothing about its
+        /// search, so it isn't counted.
+        case checkup
+    }
 
-    private(set) var records: [String: SmartSourceRecord] = [:]
+    /// Changes as records are saved (every few seconds at most): views that show scores observe this, not every update.
+    public private(set) var revision = 0
+    @ObservationIgnored private(set) var records: [String: SmartSourceRecord] = [:]
     private let database: Database?
     @ObservationIgnored private var changed = Set<String>()
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -48,11 +55,17 @@ import Network
     public func request(_ kind: Request, key: String, error: Error?, now: Date = Date()) {
         if let error, !SourceHealth.counts(error) { return }
         let failed = error != nil
+        if kind == .checkup {
+            guard !failed else { return }
+            update(key, now: now) { record, _ in record.outcome(true, at: now); record.lastProbe = now }
+            return
+        }
         update(key, now: now) { record, context in
             record.update(on: now, context: context) { day in
                 switch kind {
                 case .search: day.searches += 1; if failed { day.searchFailures += 1 }
                 case .detail: day.details += 1; if failed { day.detailFailures += 1 }
+                case .checkup: break
                 }
             }
             record.outcome(!failed, at: now)
@@ -112,7 +125,8 @@ import Network
     // MARK: Reading
 
     public func score(_ key: String, hint: SmartQuality? = nil, now: Date = Date()) -> SmartScore {
-        SmartScore.compute(record: record(key), hint: hint, context: context(now: now), now: now)
+        _ = revision
+        return SmartScore.compute(record: record(key), hint: hint, context: context(now: now), now: now)
     }
 
     /// Scores read off a copy of the records, for sorting off the main actor or inside a sort.
@@ -125,7 +139,8 @@ import Network
     }
 
     public func sourceClass(_ key: String, now: Date = Date()) -> SmartSourceClass {
-        SmartSourceClass.classify(record: record(key), now: now)
+        _ = revision
+        return SmartSourceClass.classify(record: record(key), now: now)
     }
 
     public func isDead(_ key: String, now: Date = Date()) -> Bool { SmartSourceClass.isDead(record(key), now: now) }
@@ -143,7 +158,7 @@ import Network
 
     /// Forgets every record (Settings › Smart source › Reset).
     public func removeAll() {
-        changed.formUnion(records.keys); records = [:]; scheduleSave()
+        changed.formUnion(records.keys); records = [:]; revision &+= 1; scheduleSave()
     }
 
     // MARK: Saving
@@ -171,6 +186,7 @@ import Network
         let encoder = JSONEncoder()
         let rows: [(String, Data?)] = changed.map { key in (key, records[key].flatMap { try? encoder.encode($0) }) }
         changed = []
+        revision &+= 1
         let saved = now.timeIntervalSinceReferenceDate
         let cutoff = now.addingTimeInterval(-Double(SmartSourceRecord.keptDays) * 86400).timeIntervalSinceReferenceDate
         database.writeLater({ db in
@@ -181,7 +197,7 @@ import Network
             try db.execute("DELETE FROM source_stats WHERE saved <= ?", [.real(cutoff)])
         }, failed: { [weak self] _ in
             let keys = rows.map(\.0)
-            Task { @MainActor in self?.changed.formUnion(keys) }
+            Task { @MainActor in self?.changed.formUnion(keys); self?.scheduleSave() }
         })
     }
 
@@ -199,7 +215,7 @@ import Network
     public func start(store: SmartSourceStore = .shared) {
         guard !started else { return }
         started = true
-        monitor.pathUpdateHandler = { path in
+        monitor.pathUpdateHandler = { @Sendable path in
             let kind: SmartNetwork = path.status != .satisfied ? .unknown
                 : path.usesInterfaceType(.wifi) ? .wifi
                 : path.usesInterfaceType(.cellular) ? .cellular

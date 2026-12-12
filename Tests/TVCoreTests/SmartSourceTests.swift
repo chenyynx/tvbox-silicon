@@ -117,7 +117,7 @@ final class SmartSourceTests: XCTestCase {
         // 80% failing over at least five requests.
         var failing = SmartSourceRecord()
         failing.update(on: now, context: wifi) { $0.searches = 10; $0.searchFailures = 9 }
-        failing.outcome(true, at: now)
+        failing.outcome(true, at: now.addingTimeInterval(-3600)); failing.outcome(false, at: now)
         XCTAssertEqual(SmartSourceClass.classify(record: failing, now: now), .dead)
 
         var login = record(); login.needsLogin = true
@@ -382,8 +382,57 @@ final class SmartSourceTests: XCTestCase {
         let b = try XCTUnwrap(SmartHLS.media(media([12.5] + body, host: "cdn.b")))
         let stitch = SmartStitch()
         XCTAssertEqual(stitch.register(from: a, base: nil, to: b, toBase: nil), 40)
-        XCTAssertEqual(stitch.alternate(for: URL(string: "https://cdn.a/film/7.ts")!), URL(string: "https://cdn.b/film/8.ts")!)
+        XCTAssertEqual(stitch.alternate(for: URL(string: "https://cdn.a/film/7.ts")!)?.url, URL(string: "https://cdn.b/film/8.ts")!)
         let c = try XCTUnwrap(SmartHLS.media(media(film(40, seed: 3), host: "cdn.c")))
         XCTAssertEqual(SmartStitch().register(from: a, base: nil, to: c, toBase: nil), 0)
+    }
+
+    // MARK: Review round 1
+
+    func testStitchRefusesUniformProtectedAndMismatched() throws {
+        let uniformA = try XCTUnwrap(SmartHLS.media(media(Array(repeating: 6, count: 30))))
+        let uniformB = try XCTUnwrap(SmartHLS.media(media(Array(repeating: 6, count: 30), host: "b")))
+        XCTAssertEqual(SmartStitch().register(from: uniformA, base: nil, to: uniformB, toBase: nil), 0, "fixed-length segments prove nothing")
+        XCTAssertFalse(SegmentAlignment.sameEncode(uniformA, uniformB, uniform: false))
+        let body = film(40)
+        let plain = try XCTUnwrap(SmartHLS.media(media(body)))
+        let keyed = try XCTUnwrap(SmartHLS.media("#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n" + media(body, host: "k")))
+        XCTAssertTrue(keyed.protected)
+        XCTAssertEqual(SmartStitch().register(from: plain, base: nil, to: keyed, toBase: nil), 0)
+        let none = try XCTUnwrap(SmartHLS.media("#EXT-X-KEY:METHOD=NONE\n" + media(body, host: "n")))
+        XCTAssertFalse(none.protected)
+        let stitch = SmartStitch()
+        XCTAssertEqual(stitch.register(from: plain, base: nil, to: none, toBase: nil, headers: ["Referer": "x"]), 40)
+        XCTAssertEqual(stitch.alternate(for: URL(string: "https://cdn.a/film/3.ts")!)?.headers["Referer"], "x")
+        XCTAssertEqual(SegmentAlignment.indexOffset(plain, try XCTUnwrap(SmartHLS.media(media([12.5, 3] + body)))), 2)
+    }
+
+    func testNormalizeKeepsBracketedNames() {
+        XCTAssertFalse(SmartTitleMatch.normalize("《三体》").isEmpty)
+        XCTAssertEqual(SmartTitleMatch.normalize("《三体》"), SmartTitleMatch.normalize("三体"))
+        XCTAssertEqual(SmartTitleMatch.normalize("Watchmen"), "watchmen")
+        XCTAssertEqual(SmartTitleMatch.normalize("Hdtv Show HD"), "hdtvshow")
+        XCTAssertEqual(SmartTitleMatch.normalize("繁花[更新至30集]"), "繁花")
+    }
+
+    func testOneSuccessClearsDead() {
+        var r = SmartSourceRecord()
+        r.update(on: now, context: wifi) { $0.searches = 10; $0.searchFailures = 9 }
+        for _ in 0..<3 { r.outcome(false, at: now) }
+        XCTAssertTrue(SmartSourceClass.isDead(r, now: now))
+        r.outcome(true, at: now)
+        XCTAssertFalse(SmartSourceClass.isDead(r, now: now))
+    }
+
+    func testSmoothOrderIsConsistent() {
+        // Scores 2.5 apart in a chain: a strict weak order never says a < b < c < a.
+        let picks = (0..<12).map { i in
+            SmartCandidate(id: "\(i)", match: .identity, score: score(Double(50 + i), speed: Double(40 + i * 2), stability: Double(40 + i * 2)),
+                           variants: [SmartQuality(tier: i % 2 == 0 ? .uhd4k : .fhd1080)])
+        }
+        let ranked = SmartPicker.rank(picks.shuffled(), mode: .smooth).ranked.map(\.candidate.id)
+        let again = SmartPicker.rank(picks.reversed(), mode: .smooth).ranked.map(\.candidate.id)
+        XCTAssertEqual(Set(ranked), Set(again))
+        XCTAssertEqual(ranked.first, again.first)
     }
 }

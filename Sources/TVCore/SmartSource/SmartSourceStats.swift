@@ -215,6 +215,8 @@ public enum SmartSourceClass: String, Codable, Sendable, CaseIterable {
     }
 
     public static func isDead(_ record: SmartSourceRecord, now: Date) -> Bool {
+        // Its latest answer worked: alive, whatever came before.
+        if record.recent.last == true { return false }
         let week: TimeInterval = 7 * 86400
         let answeredThisWeek = record.lastSuccess.map { now.timeIntervalSince($0) < week } ?? false
         if record.recent.count >= 3, record.recent.suffix(3).allSatisfy({ !$0 }), !answeredThisWeek { return true }

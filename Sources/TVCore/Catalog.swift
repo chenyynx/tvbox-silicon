@@ -375,11 +375,12 @@ public struct CatalogClient: Sendable {
         return url
     }
     /// Searches and detail pages feed `SmartSourceStore` too; category pages and lines say nothing it scores.
-    static func smartRecord(_ site: Site, origin: URL, params: [String: String], error: Error?) async {
+    static func smartRecord(_ site: Site, origin: URL, params: [String: String], error: Error?) {
         let kind: SmartSourceStore.Request
         if params["wd"] != nil { kind = .search } else if params["ids"] != nil { kind = .detail } else { return }
         let key = SmartSourceStore.key(site, origin: origin)
-        await SmartSourceStore.shared.request(kind, key: key, error: error)
+        // Not waited for: the answer goes back to its caller without a hop to the main actor.
+        Task { @MainActor in SmartSourceStore.shared.request(kind, key: key, error: error) }
     }
     /// Every answer, or failure, feeds the source's `SourceHealth` — except a line that won't play.
     private func request(_ params: [String: String], fresh: Bool = false) async throws -> [String: JSONValue] {
@@ -387,7 +388,7 @@ public struct CatalogClient: Sendable {
         do {
             let json = try await perform(params, fresh: fresh)
             await SourceHealth.shared.record(site, origin: origin, seconds: started.duration(to: .now).seconds, error: nil)
-            await Self.smartRecord(site, origin: origin, params: params, error: nil)
+            Self.smartRecord(site, origin: origin, params: params, error: nil)
             DeveloperServer.shared.call(site: site, origin: origin, params: params, seconds: started.duration(to: .now).seconds, answer: json, error: nil)
             return json
         } catch {
@@ -399,7 +400,7 @@ public struct CatalogClient: Sendable {
             // Global Search for hours, while its search answered every time it was asked on its own page.
             if !Task.isCancelled, params["play"] == nil {
                 await SourceHealth.shared.record(site, origin: origin, seconds: started.duration(to: .now).seconds, error: error)
-                await Self.smartRecord(site, origin: origin, params: params, error: error)
+                Self.smartRecord(site, origin: origin, params: params, error: error)
             }
             throw error
         }

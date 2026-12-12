@@ -28,6 +28,9 @@ public enum SmartHLS {
         public var segments: [Segment]
         public var ended: Bool
         public var targetDuration: Double?
+        /// Encryption (`#EXT-X-KEY` other than METHOD=NONE) or init sections (`#EXT-X-MAP`): segments of such a
+        /// playlist can't stand in for another's.
+        public var protected = false
         public var total: Double { segments.reduce(0) { $0 + $1.duration } }
     }
 
@@ -59,7 +62,7 @@ public enum SmartHLS {
     /// A media playlist's segments; nil when the text has none (a master, or not a playlist).
     public static func media(_ text: String) -> Media? {
         guard text.contains("#EXTINF") else { return nil }
-        var segments: [Segment] = [], duration: Double?, discontinuity = false, target: Double?
+        var segments: [Segment] = [], duration: Double?, discontinuity = false, target: Double?, protected = false
         for raw in text.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("#EXTINF:") {
@@ -67,6 +70,8 @@ public enum SmartHLS {
                 duration = Double(value.trimmingCharacters(in: .whitespaces))
             } else if line == "#EXT-X-DISCONTINUITY" {
                 discontinuity = true
+            } else if line.hasPrefix("#EXT-X-KEY:") && !line.uppercased().contains("METHOD=NONE") || line.hasPrefix("#EXT-X-MAP:") {
+                protected = true
             } else if line.hasPrefix("#EXT-X-TARGETDURATION:") {
                 target = Double(line.dropFirst("#EXT-X-TARGETDURATION:".count))
             } else if !line.isEmpty, !line.hasPrefix("#"), let length = duration {
@@ -75,7 +80,7 @@ public enum SmartHLS {
             }
         }
         guard !segments.isEmpty else { return nil }
-        return Media(segments: segments, ended: text.contains("#EXT-X-ENDLIST"), targetDuration: target)
+        return Media(segments: segments, ended: text.contains("#EXT-X-ENDLIST"), targetDuration: target, protected: protected)
     }
 
     /// Runs of segments between discontinuities that look spliced in: short (under 60 s together), not the first or the
@@ -156,7 +161,9 @@ public enum SegmentAlignment {
 
     /// The time in `to` that shows what `time` shows in `from` (ad runs already left out of neither: they are skipped
     /// here). Both are media playlists of one episode.
-    public static func map(_ time: Double, from: SmartHLS.Media, to: SmartHLS.Media) -> Match {
+    /// `uniform`: two lists of the same fixed-length segments count as one encode. Good enough to resume at the same time
+    /// (the lengths agree), never to swap segments (`SmartStitch` passes false).
+    public static func map(_ time: Double, from: SmartHLS.Media, to: SmartHLS.Media, uniform: Bool = true) -> Match {
         let a = from.segments.map(\.duration), b = to.segments.map(\.duration)
         guard a.count >= window, b.count >= window else { return .none }
         let startsA = starts(a), startsB = starts(b)
@@ -176,15 +183,37 @@ public enum SegmentAlignment {
             if places.count > 1 { return .none }
         }
         // Every window was uniform (fixed-length segments): the same encode only when the whole lists agree.
-        if a.count == b.count, zip(a, b).allSatisfy({ abs($0 - $1) <= tolerance }) { return .exact(time) }
+        if uniform, a.count == b.count, zip(a, b).allSatisfy({ abs($0 - $1) <= tolerance }) { return .exact(time) }
         return .none
     }
 
+    /// The index offset (`to` index − `from` index) of the run that anchors the two lists, found once; nil when no run
+    /// of varied durations occurs once in each.
+    public static func indexOffset(_ from: SmartHLS.Media, _ to: SmartHLS.Media) -> Int? {
+        let x = from.segments.map(\.duration), y = to.segments.map(\.duration)
+        guard x.count >= window, y.count >= window else { return nil }
+        var found: Int?
+        var tried = 0
+        for first in stride(from: 0, through: x.count - window, by: max(1, (x.count - window) / 16)) {
+            let part = Array(x[first..<first + window])
+            guard Set(part.map { ($0 / tolerance).rounded() }).count > 1 else { continue }
+            tried += 1
+            let places = matches(part, in: y)
+            if places.count == 1 {
+                let offset = places[0] - first
+                if let found, found != offset { return nil }
+                found = offset
+            }
+            if tried >= 16 { break }
+        }
+        return found
+    }
+
     /// Whether `a` and `b` share a run of the window's length that occurs once in each: the same encode.
-    public static func sameEncode(_ a: SmartHLS.Media, _ b: SmartHLS.Media) -> Bool {
+    public static func sameEncode(_ a: SmartHLS.Media, _ b: SmartHLS.Media, uniform: Bool = true) -> Bool {
         let x = a.segments.map(\.duration), y = b.segments.map(\.duration)
         guard x.count >= window, y.count >= window else { return false }
-        if x.count == y.count, zip(x, y).allSatisfy({ abs($0 - $1) <= tolerance }) { return true }
+        if uniform, x.count == y.count, zip(x, y).allSatisfy({ abs($0 - $1) <= tolerance }) { return true }
         var tried = 0
         for first in stride(from: 0, through: x.count - window, by: max(1, (x.count - window) / 12)) {
             let part = Array(x[first..<first + window])
