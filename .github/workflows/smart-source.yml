@@ -23,6 +23,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Metal toolchain (MLX, Read Aloud GPU voice; upstream 1.8.50)
+        continue-on-error: true
+        run: xcodebuild -downloadComponent MetalToolchain || true
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -31,6 +34,17 @@ jobs:
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: FFmpeg and libass
         run: Scripts/build-apple-ffmpeg.sh && Scripts/build-apple-libass.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/tvbox-sherpa-onnx
+          key: sherpa-${{ hashFiles('Scripts/build-apple-sherpa-onnx.sh', 'Scripts/sherpa-onnx-extras/**') }}
+      - name: sherpa-onnx (Read Aloud; upstream 1.8.50 links it on iOS and macOS)
+        run: Scripts/build-apple-sherpa-onnx.sh
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/Library/Caches/tvbox-sherpa-onnx
+          key: sherpa-${{ hashFiles('Scripts/build-apple-sherpa-onnx.sh', 'Scripts/sherpa-onnx-extras/**') }}
       - uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -69,6 +83,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Metal toolchain (MLX, Read Aloud GPU voice; upstream 1.8.50)
+        continue-on-error: true
+        run: xcodebuild -downloadComponent MetalToolchain || true
       - name: Tools
         run: brew install xcodegen maven uv autoconf automake libtool cmake ninja meson || true
       - uses: actions/setup-java@v4
@@ -90,6 +107,17 @@ jobs:
           key: apple-runtime-ios-${{ hashFiles('Scripts/build-apple-jvm.sh', 'Scripts/package-apple-runtime.sh', 'Scripts/build-apple-native-bindings.sh', 'Runtime/AppleRuntime/**') }}
       - name: FFmpeg and libass
         run: Scripts/build-apple-ffmpeg.sh && Scripts/build-apple-libass.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/tvbox-sherpa-onnx
+          key: sherpa-${{ hashFiles('Scripts/build-apple-sherpa-onnx.sh', 'Scripts/sherpa-onnx-extras/**') }}
+      - name: sherpa-onnx (Read Aloud; upstream 1.8.50 links it on iOS and macOS)
+        run: Scripts/build-apple-sherpa-onnx.sh
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/Library/Caches/tvbox-sherpa-onnx
+          key: sherpa-${{ hashFiles('Scripts/build-apple-sherpa-onnx.sh', 'Scripts/sherpa-onnx-extras/**') }}
       - name: Save media cache
         uses: actions/cache/save@v4
         continue-on-error: true
