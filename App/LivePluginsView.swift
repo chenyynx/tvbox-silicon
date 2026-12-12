@@ -242,9 +242,11 @@ struct LivePluginOfferSection: View {
         }
     }
 
-    private enum State { case available, update, installed }
+    /// Named apart from SwiftUI's `State`: a nested `State` shadows the property wrapper and the `@State`
+    /// properties above stop resolving to it.
+    private enum PluginState { case available, update, installed }
 
-    private func state(_ entry: LivePlugins.Entry) -> State {
+    private func state(_ entry: LivePlugins.Entry) -> PluginState {
         guard let current = LivePlugins.shared.installed(entry.pluginId) else { return .available }
         return current.version == entry.version && (entry.sha256.isEmpty || entry.sha256 == current.sha256) ? .installed : .update
     }
