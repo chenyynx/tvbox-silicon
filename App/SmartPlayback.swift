@@ -305,7 +305,10 @@ import TVCore
         if let ranking { await ranking.value; return }
         let id = UUID()
         rankingID = id
-        let task = Task { [weak self] in await self?.gatherAndRank() }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.gatherAndRank()
+        }
         ranking = task
         await task.value
         if rankingID == id { ranking = nil }
