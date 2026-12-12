@@ -44,6 +44,10 @@ enum LookupDatabase {
         CREATE TABLE music_loudness(key TEXT PRIMARY KEY, lufs REAL NOT NULL, peak REAL NOT NULL, seconds REAL NOT NULL,
                                     saved REAL NOT NULL) WITHOUT ROWID;
         CREATE INDEX music_loudness_saved ON music_loudness(saved);
+        """),
+        // What each source did over 90 days, for smart source picking (`SmartSourceStore`): one JSON record per source.
+        Database.Migration(4, sql: """
+        CREATE TABLE source_stats(key TEXT PRIMARY KEY, saved REAL NOT NULL, record BLOB NOT NULL) WITHOUT ROWID;
         """)]
 
     /// Where these caches were kept before (build 82 and earlier): whole JSON files and a UserDefaults key.
