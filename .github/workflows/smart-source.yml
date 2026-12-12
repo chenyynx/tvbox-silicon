@@ -81,6 +81,7 @@ jobs:
             ~/Library/Caches/tvbox-libass
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: Restore runtime cache
+        id: runtime-cache
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -116,7 +117,7 @@ jobs:
           path: |
             build/apple-runtime
             build/AppleRuntime
-          key: apple-runtime-ios-${{ hashFiles('Scripts/build-apple-jvm.sh', 'Scripts/package-apple-runtime.sh', 'Scripts/build-apple-native-bindings.sh', 'Runtime/AppleRuntime/**') }}
+          key: ${{ steps.runtime-cache.outputs.cache-primary-key }}  # the key from before the CI-only script edits
       - name: Java host into the runtime
         run: Scripts/sync-apple-javahost.sh iphoneos
       - name: On-device Python (optional; without it Python sources are off)
