@@ -264,3 +264,31 @@ public struct SmartMoveGate: Sendable {
     public mutating func end() { inFlight = false }
     public var busy: Bool { inFlight }
 }
+
+/// The picture size of the file or stream the local remux just opened, read from the stream itself (not its name, and
+/// not the size it may be converted to for this device): a drive file called "1080p" that is really 4K plays as 4K
+/// for smart source's tier (`SmartPlayback` reads the latest report made since its copy started).
+public final class SmartDecodedPicture: @unchecked Sendable {
+    public struct Report: Sendable, Equatable {
+        public var width: Int
+        public var height: Int
+        public var at: Date
+        public var tier: SmartQuality.Tier { SmartQuality.Tier(width: width, height: height) }
+    }
+
+    static let shared = SmartDecodedPicture()
+    private let lock = NSLock()
+    private var last: Report?
+
+    public static func report(width: Int, height: Int, at now: Date = Date()) {
+        guard width > 0, height > 0 else { return }
+        shared.lock.lock(); shared.last = Report(width: width, height: height, at: now); shared.lock.unlock()
+    }
+
+    /// The latest report made at or after `since`.
+    public static func latest(since: Date) -> Report? {
+        shared.lock.lock(); defer { shared.lock.unlock() }
+        guard let report = shared.last, report.at >= since else { return nil }
+        return report
+    }
+}

@@ -355,6 +355,7 @@ final class HLSRemuxSession: SegmentedStream, @unchecked Sendable {
         // AVPlayer first sees the playlist made so far: read again now, it would list segments that came out while
         // these were fetched, and start with one of them, not yet made (57 s to the picture from a slow server).
         session.lock.withLock { session.refreshed = Date() }
+        if first.width > 0, first.height > 0 { SmartDecodedPicture.report(width: Int(first.width), height: Int(first.height)) }
         // The codecs name the picture's profile and level, which tells a picture a device can't decode (#2737).
         Diagnostics.shared.record(.info, "remux", "hls open host=\(address.host() ?? "-") segments=\(segments.count) live=\(live) audio=\(first.audio ?? "-") size=\(first.width)x\(first.height) transfer=\(first.transfer) hdr=\(device.hdr) sdr=\(first.toneMapped) deinterlaced=\(first.deinterlaced) discontinuities=\(segments.filter(\.discontinuity).count) codecs=\(session.codecs(first) ?? "-") variants=\(variants) bytes=\(first.bytes)/\(String(format: "%.1f", segments[probe].duration))s ms=\(Int(Date().timeIntervalSince(began) * 1000))")
         return session

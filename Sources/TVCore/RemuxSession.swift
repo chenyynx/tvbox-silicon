@@ -469,7 +469,12 @@ final class RemuxSession: @unchecked Sendable {
         makePlaylists()
         for index in plan.tracks.indices where plan.tracks[index].kind != .other { playlists[index] = plan.mediaPlaylist(track: index) }
         let summary = plan.tracks.map { "\($0.stream.codec)\($0.mode == .copy ? "" : ">\($0.mode)")\($0.toneMap ? "(sdr)" : "")" }.joined(separator: ",")
-        Diagnostics.shared.record(.info, "remux", "open format=\(format) tracks=\(summary) segments=\(plan.segments) keyframes=\(keyframes.count) size=\(source.length) transfer=\(plan.tracks[0].stream.colorTransfer) dovi=\(plan.tracks[0].stream.doviProfile).\(plan.tracks[0].stream.doviCompatibility) dv=\(plan.tracks[0].dolbyVision) hdr=\(device.hdr) ms=\(Int(Date().timeIntervalSince(began) * 1000))")
+        // The file's own picture (a drive file named "1080p" may be 4K): smart source takes its tier from this.
+        let picture = plan.tracks.first(where: { $0.stream.kind == .video })?.stream
+        let pictureWidth: Int = picture?.width ?? 0
+        let pictureHeight: Int = picture?.height ?? 0
+        if pictureWidth > 0, pictureHeight > 0 { SmartDecodedPicture.report(width: pictureWidth, height: pictureHeight) }
+        Diagnostics.shared.record(.info, "remux", "open format=\(format) video=\(pictureWidth)x\(pictureHeight) tracks=\(summary) segments=\(plan.segments) keyframes=\(keyframes.count) size=\(source.length) transfer=\(plan.tracks[0].stream.colorTransfer) dovi=\(plan.tracks[0].stream.doviProfile).\(plan.tracks[0].stream.doviCompatibility) dv=\(plan.tracks[0].dolbyVision) hdr=\(device.hdr) ms=\(Int(Date().timeIntervalSince(began) * 1000))")
     }
 
     private struct Job { var segment: Int, active: [UInt8] }

@@ -134,3 +134,12 @@ final class SmartSourceRound3Tests: XCTestCase {
         XCTAssertTrue(gate.begin(at: now.addingTimeInterval(5)))
     }
 }
+
+final class SmartSourceDecodedPictureTests: XCTestCase {
+    func testTheRemuxReportsTheFilesOwnPicture() {
+        let start = Date()
+        SmartDecodedPicture.report(width: 3840, height: 2160, at: start.addingTimeInterval(1))
+        XCTAssertEqual(SmartDecodedPicture.latest(since: start)?.tier, .uhd4k)
+        XCTAssertNil(SmartDecodedPicture.latest(since: start.addingTimeInterval(2)), "a report from before this copy started isn't its")
+    }
+}
