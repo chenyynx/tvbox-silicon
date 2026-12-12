@@ -92,7 +92,12 @@ jobs:
             ~/Library/Caches/tvbox-libass
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: On-device Java runtime
-        run: Scripts/package-apple-runtime.sh ios
+        # The hosted runner's javac server times out under load ("No port file values materialized"): compile without it,
+        # fewer jobs, and one retry. CI-only; the scripts in the repo are unchanged.
+        run: |
+          sed -i '' 's/--disable-warnings-as-errors/--disable-warnings-as-errors --disable-javac-server/' Scripts/build-apple-jvm.sh Scripts/package-apple-runtime.sh
+          export JOBS=3
+          Scripts/package-apple-runtime.sh ios || Scripts/package-apple-runtime.sh ios
       - name: Save runtime cache
         continue-on-error: true
         uses: actions/cache/save@v4
