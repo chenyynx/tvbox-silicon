@@ -33,6 +33,7 @@ final class SmartSourceRound3Tests: XCTestCase {
         XCTAssertEqual(tiers.tier(source: "x|nodejs_xiaopingguo", title: title), .hd720, "the title at that source, any line")
         XCTAssertEqual(tiers.tier(source: "x|nodejs_xiaopingguo", title: title, line: "其他线路"), .hd720, "another line falls back to the title's")
         XCTAssertNil(tiers.tier(source: "x|nodejs_mino", title: title))
+        XCTAssertNil(tiers.tier(source: "x|nodejs_xiaopingguo", title: title, line: "其他线路", exactLine: true))
         // Persisted: a new instance on the same defaults reads it.
         let again = SmartMeasuredTiers(defaults: defaults)
         XCTAssertEqual(again.tier(source: "x|nodejs_xiaopingguo", title: title, line: "超级无敌4k"), .hd720)

@@ -53,12 +53,13 @@ public final class SmartMeasuredTiers: @unchecked Sendable {
     }
 
     /// The tier measured on that line, else on the title at that source (any line); nil when never measured.
-    public func tier(source: String, title: String, line: String? = nil, now: Date = Date()) -> SmartQuality.Tier? {
+    /// `exactLine`: that line's own measurement only (a line named "4K" isn't judged by another line's picture).
+    public func tier(source: String, title: String, line: String? = nil, exactLine: Bool = false, now: Date = Date()) -> SmartQuality.Tier? {
         lock.lock(); defer { lock.unlock() }
         let cutoff = now.addingTimeInterval(-Self.lifetime)
         var keys: [String] = []
         if let line, !line.isEmpty { keys.append(Self.key(source: source, title: title, line: line)) }
-        keys.append(Self.key(source: source, title: title, line: nil))
+        if !exactLine || line == nil { keys.append(Self.key(source: source, title: title, line: nil)) }
         for key in keys {
             if let entry = entries[key], entry.at > cutoff, entry.value != .unknown { return entry.value }
         }

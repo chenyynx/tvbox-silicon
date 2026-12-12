@@ -48,6 +48,20 @@ import TVCore
         let at: Date
     }
     @ObservationIgnored var nextPick: NextPick?
+    /// Moves and hand-picked plays per title: no move back to a copy just left, nor to one the viewer turned away from.
+    @ObservationIgnored var recentMoves = SmartRecentMoves()
+    /// Copies whose details didn't come lately: not asked again on every ranking.
+    @ObservationIgnored private var unreadableDetails: [String: Date] = [:]
+
+    func detailUnreadable(_ id: String) -> Bool {
+        guard let at = unreadableDetails[id] else { return false }
+        return Date().timeIntervalSince(at) < 600
+    }
+
+    func markDetailUnreadable(_ id: String) {
+        if unreadableDetails.count > 300 { unreadableDetails = [:] }
+        unreadableDetails[id] = Date()
+    }
 
     func log(_ text: String) { Diagnostics.shared.record(.info, "smart", text) }
 
@@ -76,6 +90,10 @@ import TVCore
             root = context.id + "#" + context.episodeID
             // Played anew by the viewer: the episode's switches start over.
             episodes[root] = nil
+            // Going straight back to the copy a move left turns that move down (`SmartRecentMoves`).
+            if let title = Self.titleKey(channel) {
+                recentMoves.playedByHand(title: title, source: context.sourceKey, at: Date())
+            }
         }
         handoff = nil
         if episodes.count > 100 { episodes = episodes.filter { $0.key == root } }
@@ -166,8 +184,18 @@ import TVCore
     let channel: Channel
     let root: String
     let sourceKey: String?
-    private var standby: Standby?
+    /// Every copy that answered its probe in the last ranking, best first: a move takes the first one it is allowed to
+    /// (`SmartMoveGuard`), so a lower tier ranked first doesn't stop a stall's move to an equal one behind it.
+    private var standbys: [Standby] = []
+    private var standby: Standby? {
+        get { standbys.first }
+        set { standbys = newValue.map { [$0] } ?? [] }
+    }
     private var currentProbe: SmartProbe.Result?
+    /// One move decision at a time, a few seconds apart (a burst of stalls, or the test buttons pressed fast).
+    private var moveGate = SmartMoveGate()
+    /// When this copy began: a remux report made after it is this copy's picture (`SmartDecodedPicture`).
+    private let attachedAt = Date()
     /// One search-and-rank at a time; callers wait for the one running.
     private var ranking: Task<Void, Never>?
     private var rankingID = UUID()
@@ -233,9 +261,24 @@ import TVCore
     /// The tier playing now: what the player shows, else the playlist's RESOLUTION, else the names (`SmartTierGuess`).
     var currentGuess: SmartTierGuess.Guess {
         if shownTier != .unknown { return SmartTierGuess.Guess(tier: shownTier, basis: .measured) }
+        // What this line of this source showed for the title before beats its name and its playlist.
+        if let remembered = rememberedTier { return SmartTierGuess.Guess(tier: remembered, basis: .measured) }
         let probed: SmartQuality.Tier = currentProbe?.best?.tier ?? .unknown
         if probed != .unknown { return SmartTierGuess.Guess(tier: probed, basis: .playlist) }
         return SmartTierGuess.resolve(names: nameHints)
+    }
+
+    /// The picture this source's line showed for the title on an earlier play (`SmartMeasuredTiers`).
+    private var rememberedTier: SmartQuality.Tier? {
+        guard let sourceKey, let scope = SmartPlaybackCenter.titleKey(channel) else { return nil }
+        return SmartMeasuredTiers.shared.tier(source: sourceKey, title: scope, line: channel.historyContext?.episodeFlag, exactLine: true)
+    }
+
+    /// Files the picture measured now for this source, title and line, for the next play and every list that shows it.
+    private func remember(width: Int, height: Int) {
+        guard let sourceKey, let scope = SmartPlaybackCenter.titleKey(channel) else { return }
+        SmartMeasuredTiers.shared.record(source: sourceKey, title: scope, line: channel.historyContext?.episodeFlag,
+                                         width: width, height: height)
     }
 
     func start(landed: Bool) {
@@ -333,11 +376,18 @@ import TVCore
             if measuring, let received, let required { pendingRatios.append(received / required) }
             if pendingSeconds >= 30 { flush() }
         }
+        // A file or stream the local remux opened: its own picture, before any conversion for this device.
+        if let decoded = SmartDecodedPicture.latest(since: attachedAt), decoded.tier > shownTier {
+            shownTier = decoded.tier
+            log("picture decoded=\(decoded.width)x\(decoded.height) tier=\(decoded.tier.label)")
+            remember(width: decoded.width, height: decoded.height)
+        }
         if let size = presentation, size.height > 0, size.width > 0 {
             let tier = SmartQuality.Tier(width: Int(size.width), height: Int(size.height))
             if tier > shownTier {
                 shownTier = tier
                 log("picture size=\(Int(size.width))x\(Int(size.height)) tier=\(tier.label)")
+                remember(width: Int(size.width), height: Int(size.height))
             }
             if playing, tier != .unknown, tier > (currentProbe?.best?.tier ?? .unknown) {
                 let bits: Double? = required.map { $0 * 8 }
@@ -429,7 +479,8 @@ import TVCore
         Task { [weak self, weak session] in
             guard let self else { session?.lineSwitchFailed(L10n.text("No other source has this title.")); return }
             await self.ensureFreshStandby()
-            if let standby = self.standby, self.switchTo(standby, reason: L10n.text("didn't play"), captured: captured, why: "failed") { return }
+            let (target, _) = self.pickForMove(.failure)
+            if let target, self.switchTo(target, reason: L10n.text("didn't play"), captured: captured, why: "failed") { return }
             self.notSwitched(.noStandby)
             session?.lineSwitchFailed(L10n.text("No other source has this title."))
             self.offerUncertain()
@@ -499,77 +550,148 @@ import TVCore
         let playingEpisodes = catalog.video.episodes
         let currentEpisode = context.episode(in: playingEpisodes)
         let origin = config.origin
-        let myCount = playingEpisodes.filter { $0.flag == context.episodeFlag }.count
-        let mySeason = SmartTitleMatch.season(in: catalog.video.name)
-        let myDouban = catalog.video.doubanID?.smartNonEmpty
-        func level(_ c: SourceTitleMatch.Candidate) -> SmartMatchLevel {
-            if let mine = myDouban, let theirs = c.video.doubanID?.smartNonEmpty { return mine == theirs ? .identity : .none }
-            guard c.laterSeason == nil || c.laterSeason == mySeason else { return .none }
-            // "X" is season 1: playing "X 第二季" never takes it, whatever the search wanted.
-            guard (SmartTitleMatch.season(in: c.video.name) ?? 1) == (mySeason ?? 1) else { return .none }
+        let jarURL = config.spiderURL
+        let myLine = playingEpisodes.filter { $0.flag == context.episodeFlag }
+        let myCount: Int = myLine.filter { !SmartEpisode.isExtra($0.name) }.count
+        let currentName: String = currentEpisode?.name ?? context.episodeName
+        let mySeason: Int? = SmartTitleMatch.season(in: catalog.video.name) ?? SmartTitleMatch.season(in: context.videoName)
+        let myDouban: String? = catalog.video.doubanID?.smartNonEmpty
+        let wantedYear: String? = context.year
+        let scorer = SmartSourceStore.shared
+        // Whether a copy is surely this title, and the bucket it fell in when not (`SmartEligibility`).
+        func eligibility(_ c: SourceTitleMatch.Candidate) -> (level: SmartMatchLevel, bucket: SmartEligibility.Bucket) {
+            let year: SmartEligibility.YearFit
             switch c.year {
-            case .same: return .nameYear
-            case .unknown:
-                // No year on one side: one line's episode count has to agree instead.
-                guard let flag = c.video.episodes.first?.flag else { return .nameOnly }
-                let theirs = c.video.episodes.filter { $0.flag == flag }.count
-                return abs(theirs - myCount) <= 1 ? .nameYear : .nameOnly
-            case .other: return .none
+            case .same: year = .same
+            case .unknown: year = .unknown
+            case .other: year = .other
+            }
+            var counts: [Int]?
+            var holds: Bool?
+            if !c.video.episodes.isEmpty {
+                var perLine: [String: Int] = [:]
+                for episode in c.video.episodes where !SmartEpisode.isExtra(episode.name) { perLine[episode.flag, default: 0] += 1 }
+                counts = Array(perLine.values)
+                if myCount > 1 {
+                    let names: [String] = c.video.episodes.map { $0.name }
+                    holds = SmartEpisodeMap.holds(currentName, in: names)
+                }
+            }
+            let theirSeason: Int? = SmartTitleMatch.season(in: c.video.name)
+            let input = SmartEligibility.Input(myDouban: myDouban, theirDouban: c.video.doubanID, mySeason: mySeason,
+                                               theirSeason: theirSeason, laterSeason: c.laterSeason, year: year,
+                                               myEpisodeCount: myCount, theirEpisodeCounts: counts, hasCurrentEpisode: holds)
+            return SmartEligibility.classify(input)
+        }
+        func isDrive(_ c: SourceTitleMatch.Candidate) -> Bool { SmartDrive.isDrive(key: c.site.key, name: c.site.name, api: c.site.api) }
+        func usable(_ c: SourceTitleMatch.Candidate) -> Bool {
+            let key = SmartSourceStore.key(c.site, origin: origin)
+            return !scorer.isDead(key) && !scorer.record(key).needsLogin
+        }
+        // Search results rarely carry episodes or a year: the best-scored copies matched by name alone have their
+        // details read (a few at a time, once per list), and their episode lists and years decide.
+        var unread: [SourceTitleMatch.Candidate] = []
+        for c in list where c.site.key != context.sourceKey && !skip.contains(c.id) && !isDrive(c) && usable(c) && !center.detailUnreadable(c.id) {
+            if eligibility(c).bucket == .needsEpisodes { unread.append(c) }
+        }
+        if !unread.isEmpty {
+            var scores: [String: Double] = [:]
+            for c in unread { scores[c.id] = scorer.score(SmartSourceStore.key(c.site, origin: origin)).total }
+            let sorted: [SourceTitleMatch.Candidate] = unread.sorted { (scores[$0.id] ?? 0) > (scores[$1.id] ?? 0) }
+            let reading: [SourceTitleMatch.Candidate] = Array(sorted.prefix(Self.detailReads))
+            var jobs: [DetailJob] = []
+            for c in reading {
+                let client = CatalogClient(site: c.site, origin: origin, jarURL: jarURL).applying(config)
+                jobs.append(DetailJob(id: c.id, client: client, videoID: c.video.id))
+            }
+            let read: [String: Video] = await Self.readDetails(jobs)
+            guard !Task.isCancelled else { log("rank cancelled during details"); return }
+            var replaced = 0
+            for c in reading {
+                guard let video = read[c.id], !video.episodes.isEmpty else { center.markDetailUnreadable(c.id); continue }
+                guard let index = list.firstIndex(where: { $0.id == c.id }) else { continue }
+                let year: SourceTitleMatch.Year = c.year == .unknown ? Self.yearFit(video.year, wanted: wantedYear) : c.year
+                list[index] = SourceTitleMatch.Candidate(site: c.site, video: video, laterSeason: c.laterSeason, year: year, position: c.position)
+                replaced += 1
+            }
+            log("rank details read=\(replaced) of=\(reading.count) unread=\(unread.count)")
+            if replaced > 0, let cached = center.candidates[titleKey] {
+                center.candidates[titleKey] = SmartPlaybackCenter.CandidateList(at: cached.at, list: list, wide: cached.wide)
             }
         }
-        let scorer = SmartSourceStore.shared
         var scored: [(SourceTitleMatch.Candidate, SmartCandidate)] = []
         var nameOnly: [SourceTitleMatch.Candidate] = []
-        var drives = 0
-        for c in list where !skip.contains(c.id) && c.site.key != context.sourceKey {
+        var buckets: [SmartEligibility.Bucket: Int] = [:]
+        var measuredIDs = Set<String>()
+        var drives = 0, sameSource = 0, leftCount = 0, unavailableCount = 0
+        for c in list {
+            if c.site.key == context.sourceKey { sameSource += 1; continue }
+            if skip.contains(c.id) { leftCount += 1; continue }
             // Drives are chosen by hand only: a sign-in, the viewer's quota, a transcode of another size.
-            if SmartDrive.isDrive(key: c.site.key, name: c.site.name, api: c.site.api) { drives += 1; continue }
+            if isDrive(c) { drives += 1; continue }
+            let match = eligibility(c)
+            buckets[match.bucket, default: 0] += 1
+            guard match.level != .none else { continue }
             let key = SmartSourceStore.key(c.site, origin: origin)
             let record = scorer.record(key)
+            if scorer.isDead(key) || record.needsLogin { unavailableCount += 1; continue }
             var names: [String] = [c.video.name, c.video.remarks]
             for flag in Self.flags(of: c.video) { names.append(flag) }
-            let guess = SmartTierGuess.resolve(names: names, sourceRecord: record.bestQuality?.tier)
+            // What this source really showed for the title beats every name (超级无敌4k that plays 720P).
+            let measured: SmartQuality.Tier? = SmartMeasuredTiers.shared.tier(source: key, title: title)
+            if measured != nil { measuredIDs.insert(c.id) }
+            let guess = SmartTierGuess.resolve(measured: measured, names: names, sourceRecord: record.bestQuality?.tier)
             let hint = SmartQuality(tier: guess.tier)
-            let item = SmartCandidate(id: c.id, match: level(c), score: scorer.score(key, hint: hint), hint: hint,
-                                      unavailable: scorer.isDead(key) || record.needsLogin)
-            if item.unavailable { continue }
-            if item.match.automatic { scored.append((c, item)) } else if item.match == .nameOnly { nameOnly.append(c) }
+            let item = SmartCandidate(id: c.id, match: match.level, score: scorer.score(key, hint: hint), hint: hint)
+            if item.match.automatic { scored.append((c, item)) } else { nameOnly.append(c) }
         }
         uncertain = nameOnly
-        let top = Array(scored.sorted { $0.1.score > $1.1.score }.prefix(4))
+        log("rank buckets \(SmartEligibility.summary(buckets)) playing=\(sameSource) left=\(leftCount) drives=\(drives) unavailable=\(unavailableCount)")
+        let ordered: [(SourceTitleMatch.Candidate, SmartCandidate)] = scored.sorted { $0.1.score > $1.1.score }
         var probes: [String: SmartProbe.Result] = [:]
         var headers: [String: [String: String]] = [:]
         var answered = Set<String>()
+        var asked = Set<String>()
         // On cellular the playlists are read, but no segment is downloaded to time a source.
         let measure = SmartSourceStore.shared.network != .cellular
-        await withTaskGroup(of: (String, SmartProbe.Result?, [String: String]).self) { group in
-            for (c, _) in top {
-                let client = CatalogClient(site: c.site, origin: origin, jarURL: config.spiderURL).applying(config)
-                group.addTask {
-                    do {
-                        var video = c.video
-                        if video.episodes.isEmpty { video = try await client.detail(c.video.id) }
-                        guard let episode = SourceSwitch.episode(for: currentEpisode, among: playingEpisodes, in: video.episodes) else { return (c.id, nil, [:]) }
-                        let played = try await client.playback(episode)
-                        return (c.id, await SmartProbe.shared.probe(played.url, headers: played.headers, measureSpeed: measure), played.headers)
-                    } catch { return (c.id, nil, [:]) }
-                }
+        let wantedTier: SmartQuality.Tier? = lockNow.tier
+        var wave = 0
+        // A few at a time, best first, until one answers (and, under a lock, one in the locked tier answers).
+        while wave < Self.probeWaves {
+            var jobs: [ProbeJob] = []
+            for (c, _) in ordered where !asked.contains(c.id) && jobs.count < Self.probeWidth {
+                asked.insert(c.id)
+                let client = CatalogClient(site: c.site, origin: origin, jarURL: jarURL).applying(config)
+                jobs.append(ProbeJob(id: c.id, key: c.site.key, client: client, video: c.video))
             }
-            for await (id, result, sent) in group {
-                if let result { probes[id] = result; headers[id] = sent; answered.insert(id) }
+            if jobs.isEmpty { break }
+            wave += 1
+            let reports: [ProbeReport] = await Self.probe(jobs, current: currentEpisode, playing: playingEpisodes, measure: measure)
+            guard !Task.isCancelled else { log("rank cancelled during probes"); return }
+            for report in reports {
+                log("probe \(report.key) \(report.note)")
+                if let result = report.result { probes[report.id] = result; headers[report.id] = report.headers; answered.insert(report.id) }
             }
+            if answered.isEmpty { continue }
+            guard let wantedTier else { break }
+            var lockedAnswered = false
+            for (c, item) in ordered where answered.contains(c.id) {
+                let stated: SmartQuality? = measuredIDs.contains(c.id) ? item.hint : (probes[c.id]?.best ?? item.hint)
+                if stated?.tier == wantedTier { lockedAnswered = true; break }
+            }
+            if lockedAnswered { break }
         }
-        guard !Task.isCancelled else { log("rank cancelled during probes"); return }
         var smart: [SmartCandidate] = []
         for (c, base) in scored {
             var item = base
             if let probe = probes[c.id] {
-                item.variants = probe.variants
+                // A measured picture outranks what the playlist states.
+                if !measuredIDs.contains(c.id) { item.variants = probe.variants }
                 item.measuredSpeed = probe.speed
                 let key = SmartSourceStore.key(c.site, origin: origin)
                 SmartSourceStore.shared.probed(key: key)
                 if let best = probe.best, measure { SmartSourceStore.shared.measured(key: key, quality: best) }
-            } else if top.contains(where: { $0.0.id == c.id }) {
+            } else if asked.contains(c.id) {
                 // Asked and nothing came: not a standby now.
                 item.unavailable = true
             }
@@ -578,19 +700,25 @@ import TVCore
         let result = SmartPicker.rank(smart, mode: SmartSourceSettings.mode(), choice: lockNow, bandwidth: lastSpeed)
         rankedLock = lockNow
         rankedWide = wide
-        log("rank end candidates=\(list.count) automatic=\(scored.count) nameOnly=\(nameOnly.count) drives=\(drives) probed=\(answered.count) tiers=\(Self.tierSummary(smart)) lockUnavailable=\(result.lockUnavailable)")
+        log("rank end candidates=\(list.count) automatic=\(scored.count) nameOnly=\(nameOnly.count) drives=\(drives) asked=\(asked.count) probed=\(answered.count) tiers=\(Self.tierSummary(smart)) lockUnavailable=\(result.lockUnavailable)")
         // Only a probed copy stands by: one that answered nothing yet may not play either.
         guard !Task.isCancelled, isCurrent else { return }
-        guard let pick = result.ranked.first(where: { answered.contains($0.candidate.id) }),
-              let candidate = scored.first(where: { $0.0.id == pick.candidate.id })?.0 else {
-            let why = scored.isEmpty ? "no automatic match" : (answered.isEmpty ? "no candidate answered a probe" : "none ranked")
-            log("standby none: \(why)")
-            standby = nil; SmartStitch.shared.clear(); return
+        var chosen: [Standby] = []
+        let now = Date()
+        for pick in result.ranked where answered.contains(pick.candidate.id) {
+            guard let match = scored.first(where: { $0.0.id == pick.candidate.id }) else { continue }
+            chosen.append(Standby(candidate: match.0, pick: pick, probe: probes[match.0.id], at: now))
         }
-        let probe = probes[candidate.id]
-        let chosen = Standby(candidate: candidate, pick: pick, probe: probe, at: Date())
-        standby = chosen
-        log("standby \(candidate.site.key) tier=\(chosen.tier.label) reason=\(pick.reason.rawValue) score=\(Int(pick.candidate.score.total))")
+        guard let first = chosen.first else {
+            let why: String
+            if scored.isEmpty { why = "no automatic match" } else if answered.isEmpty { why = "no candidate answered a probe (asked \(asked.count))" } else { why = "none ranked" }
+            log("standby none: \(why)")
+            standbys = []; SmartStitch.shared.clear(); return
+        }
+        standbys = chosen
+        let candidate = first.candidate
+        let probe = first.probe
+        log("standby \(candidate.site.key) tier=\(first.tier.label) reason=\(first.pick.reason.rawValue) score=\(Int(first.pick.candidate.score.total)) alternates=\(chosen.count - 1)")
         // Phase 4: the same encode lets the local proxy fill a failed segment from the standby (`SmartStitch`). Only a
         // single-rendition stream is paired: a master's other variants are other segments.
         SmartStitch.shared.clear()
@@ -605,6 +733,137 @@ import TVCore
             guard !Task.isCancelled, isCurrent else { SmartStitch.shared.clear(); return }
             if paired > 0 { log("stitch paired=\(paired) with \(candidate.site.key)") }
         }
+    }
+
+    // MARK: Reading details and probing, off the main actor
+
+    /// Copies matched by name only whose details are read per ranking, and how long each read may take.
+    nonisolated static let detailReads = 8
+    /// Probes run `probeWidth` at a time, at most `probeWaves` rounds, each stream given `probeTimeout` seconds.
+    nonisolated static let probeWidth = 4
+    nonisolated static let probeWaves = 3
+    nonisolated static let probeTimeout: TimeInterval = 6
+
+    struct DetailJob: Sendable {
+        let id: String
+        let client: CatalogClient
+        let videoID: String
+    }
+
+    struct ProbeJob: Sendable {
+        let id: String
+        let key: String
+        let client: CatalogClient
+        let video: Video
+    }
+
+    struct ProbeReport: Sendable {
+        let id: String
+        let key: String
+        let result: SmartProbe.Result?
+        let headers: [String: String]
+        let note: String
+    }
+
+    nonisolated private static func readDetails(_ jobs: [DetailJob]) async -> [String: Video] {
+        var found: [String: Video] = [:]
+        await withTaskGroup(of: (String, Video?).self) { group in
+            var next = 0
+            func add() {
+                guard next < jobs.count else { return }
+                let job = jobs[next]
+                next += 1
+                group.addTask {
+                    let video: Video? = await SmartPlayback.withDeadline(8) {
+                        try await SmartPlayback.retryingBusy { try await job.client.detail(job.videoID) }
+                    }
+                    return (job.id, video)
+                }
+            }
+            for _ in 0..<min(4, jobs.count) { add() }
+            while let (id, video) = await group.next() {
+                if let video { found[id] = video }
+                add()
+            }
+        }
+        return found
+    }
+
+    nonisolated private static func probe(_ jobs: [ProbeJob], current: Episode?, playing: [Episode], measure: Bool) async -> [ProbeReport] {
+        await withTaskGroup(of: ProbeReport.self, returning: [ProbeReport].self) { group in
+            for job in jobs {
+                group.addTask { await SmartPlayback.probeOne(job, current: current, playing: playing, measure: measure) }
+            }
+            var reports: [ProbeReport] = []
+            for await report in group { reports.append(report) }
+            return reports
+        }
+    }
+
+    /// One candidate: its details when the search gave no episodes, the episode playing here, its play address (a
+    /// plugin resolves it), then its stream. Every way it ends says what happened, for the log.
+    nonisolated private static func probeOne(_ job: ProbeJob, current: Episode?, playing: [Episode], measure: Bool) async -> ProbeReport {
+        func failed(_ note: String) -> ProbeReport {
+            ProbeReport(id: job.id, key: job.key, result: nil, headers: [:], note: "failed: " + note)
+        }
+        var video = job.video
+        if video.episodes.isEmpty {
+            do { video = try await retryingBusy { try await job.client.detail(job.video.id) } }
+            catch { return failed("detail: " + describe(error)) }
+        }
+        guard let episode = SourceSwitch.episodeOrCounterpart(for: current, among: playing, in: video.episodes) else {
+            return failed("no matching episode among \(video.episodes.count)")
+        }
+        let played: Channel
+        do { played = try await retryingBusy { try await job.client.playback(episode) } }
+        catch { return failed("play \(episode.name): " + describe(error)) }
+        let outcome: SmartProbe.Outcome = await SmartProbe.shared.outcome(played.url, headers: played.headers, measureSpeed: measure,
+                                                                          timeout: probeTimeout)
+        guard let result = outcome.result else {
+            let why: String = outcome.failure?.description ?? "no answer"
+            let host: String = played.url.host() ?? "-"
+            return failed("stream: \(why) host=\(host)")
+        }
+        let tier: String = result.best?.tier.label ?? "?"
+        let speed: String = result.speed.map { String(format: "%.1fMbps", $0 / 1_000_000) } ?? "-"
+        return ProbeReport(id: job.id, key: job.key, result: result, headers: played.headers,
+                           note: "ok tier=\(tier) speed=\(speed) episode=\(episode.name)")
+    }
+
+    /// A plugin runtime busy with another source's call turns this one away at once: asked again once, a moment later.
+    nonisolated static func retryingBusy<T>(_ work: () async throws -> T) async throws -> T {
+        do {
+            return try await work()
+        } catch {
+            guard PluginQueue.isBusy(error), !Task.isCancelled else { throw error }
+            try await Task.sleep(for: .milliseconds(1500))
+            return try await work()
+        }
+    }
+
+    /// `work`'s answer, or nil when it fails or takes longer than `seconds`.
+    nonisolated static func withDeadline<T: Sendable>(_ seconds: Double, _ work: @escaping @Sendable () async throws -> T) async -> T? {
+        await withTaskGroup(of: T?.self, returning: T?.self) { group in
+            group.addTask { try? await work() }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return nil
+            }
+            let first: T?? = await group.next()
+            group.cancelAll()
+            return first ?? nil
+        }
+    }
+
+    nonisolated static func describe(_ error: Error) -> String {
+        String(error.localizedDescription.prefix(100))
+    }
+
+    /// How a year read from a copy's details sits with the title's (a year off counts as the same, as in search).
+    static func yearFit(_ text: String?, wanted: String?) -> SourceTitleMatch.Year {
+        guard let wanted, let year = Int(wanted.prefix(4)), let text, let range = text.range(of: #"\d{4}"#, options: .regularExpression),
+              let theirs = Int(text[range]) else { return .unknown }
+        return abs(theirs - year) <= 1 ? .same : .other
     }
 
     private static func flags(of video: Video) -> [String] {
@@ -640,14 +899,26 @@ import TVCore
         if let tier = wanted.tier, let variants = currentProbe?.variants {
             hasLock = variants.contains { $0.tier == tier }
         }
+        // The copies an upgrade may go to: not one just left or turned down, unless the viewer asked just now.
+        var allowed: [Standby] = []
+        for candidate in standbys {
+            if !asked, let why = block(.upgrade, to: candidate, playing: playing) {
+                log("upgrade skips \(candidate.candidate.site.key): \(why.rawValue)")
+                continue
+            }
+            allowed.append(candidate)
+        }
+        // Under a lock, the first copy in the locked tier; else the best one.
+        var target: Standby? = allowed.first
+        if let tier = wanted.tier, let locked = allowed.first(where: { $0.tier == tier }) { target = locked }
         var fits = false
-        if let standby { fits = SmartPicker.fits(standby.pick, bandwidth: lastSpeed) }
-        let decision = SmartUpgradeDecision.decide(playing: playing, playingHasLock: hasLock, standby: standby?.tier, lock: wanted,
+        if let target { fits = SmartPicker.fits(target.pick, bandwidth: lastSpeed) }
+        let decision = SmartUpgradeDecision.decide(playing: playing, playingHasLock: hasLock, standby: target?.tier, lock: wanted,
                                                    upgrades: SmartSourceSettings.upgrades(), fits: fits,
                                                    alreadyUpgraded: state.upgraded)
         switch decision {
         case .stay(let reason):
-            log("upgrade stay: \(reason.rawValue) playing=\(playing.label) standby=\(standby?.tier.label ?? "-") lock=\(wanted.rawValue)")
+            log("upgrade stay: \(reason.rawValue) playing=\(playing.label) standby=\(target?.tier.label ?? "-") lock=\(wanted.rawValue)")
             guard asked, let tier = wanted.tier else { return }
             switch reason {
             case .lockSatisfied:
@@ -659,13 +930,13 @@ import TVCore
                 center.show(L10n.text("No source with %@ was found.", tier.label), undo: false)
             }
         case .switchTo(let why):
-            guard let standby else { return }
+            guard let target else { return }
             guard SmartSourceSettings.autoSwitch() || asked else { log("upgrade: \(SmartNoOp.autoSwitchOff.rawValue)"); return }
             var episode = state
             episode.upgraded = true
             state = episode
-            if !switchTo(standby, reason: nil, captured: capturePosition(), why: why.rawValue), asked {
-                center.show(L10n.text("No source with %@ was found.", standby.tier.label), undo: false)
+            if !switchTo(target, reason: nil, captured: capturePosition(), why: why.rawValue), asked {
+                center.show(L10n.text("No source with %@ was found.", target.tier.label), undo: false)
             }
         }
     }
@@ -686,6 +957,30 @@ import TVCore
         state = episode
     }
 
+    /// Whether a move of `kind` may go to `standby` (`SmartMoveGuard`): no lower tier for a stall, no ping-pong.
+    private func block(_ kind: SmartMoveGuard.Kind, to standby: Standby, playing: SmartQuality.Tier) -> SmartNoOp? {
+        let title = SmartPlaybackCenter.titleKey(channel) ?? ""
+        let source = standby.candidate.site.key
+        return SmartMoveGuard.check(kind, playing: playing, candidate: standby.tier,
+                                    leftAt: center.recentMoves.leftAt(title: title, source: source),
+                                    rejectedAt: center.recentMoves.rejectedAt(title: title, source: source), now: Date())
+    }
+
+    /// The first standby a move of `kind` may go to, else why none.
+    private func pickForMove(_ kind: SmartMoveGuard.Kind) -> (Standby?, SmartNoOp?) {
+        let playing = currentGuess.tier
+        var last: SmartNoOp?
+        for candidate in standbys {
+            if let why = block(kind, to: candidate, playing: playing) {
+                log("move skips \(candidate.candidate.site.key) tier=\(candidate.tier.label): \(why.rawValue) playing=\(playing.label)")
+                last = why
+                continue
+            }
+            return (candidate, nil)
+        }
+        return (nil, last ?? .noStandby)
+    }
+
     private func move(for reason: SmartSwitchPolicy.Reason) {
         guard SmartSourceSettings.autoSwitch() else { notSwitched(.autoSwitchOff); return }
         guard session?.showsPicture == true || reason == .failed else { notSwitched(.notShowingPicture); return }
@@ -695,13 +990,18 @@ import TVCore
                                                             episodeResolving: store.resolvingEpisode != nil,
                                                             sourceSwitchInFlight: store.switchingSource != nil)
         guard mayMove else { notSwitched(.lineSwitching); return }
+        // One decision at a time: a burst of stalls (or presses of the test buttons) decides once.
+        guard moveGate.begin(at: Date(), failure: reason == .failed) else { notSwitched(.debounced); return }
         let captured = capturePosition()
         log("move \(reason.rawValue) decided at=\(Int(captured))")
         Task { [weak self] in
             guard let self else { return }
+            defer { self.moveGate.end() }
             await self.ensureFreshStandby()
             guard self.isCurrent else { self.notSwitched(.notCurrent); return }
-            guard let standby = self.standby else { self.notSwitched(.noStandby); return }
+            let kind: SmartMoveGuard.Kind = reason == .failed ? .failure : .stall
+            let (target, refusal) = self.pickForMove(kind)
+            guard let standby = target else { self.notSwitched(refusal ?? .noStandby); return }
             let why: String
             switch reason {
             case .failed: why = L10n.text("didn't play")
@@ -752,6 +1052,9 @@ import TVCore
         episode.left.insert(leaving.id)
         episode.previous = leaving
         state = episode
+        if let title = SmartPlaybackCenter.titleKey(channel) {
+            center.recentMoves.moved(title: title, from: catalog.client.site.key, to: standby.candidate.site.key, at: Date())
+        }
         let quality = standby.tier.label
         let name = standby.candidate.site.name
         var text: String
@@ -817,6 +1120,10 @@ import TVCore
         episode.upgraded = true
         state = episode
         center.clearNotice()
+        // Undone: the copy moved to is turned down, and the one gone back to isn't "just left".
+        if let title = SmartPlaybackCenter.titleKey(channel) {
+            center.recentMoves.playedByHand(title: title, source: previous.site.key, at: Date())
+        }
         log("undo -> \(previous.site.key)")
         center.beginHandoff(root: root, to: previous, text: L10n.text("Back to %@.", previous.site.name))
         store.switchSource(to: previous, from: channel, position: session.position > 1 ? session.position : nil, failed: { _ in
@@ -857,7 +1164,7 @@ import TVCore
             let client = CatalogClient(site: standby.candidate.site, origin: origin, jarURL: jarURL).applying(config)
             var video = standby.candidate.video
             if video.episodes.isEmpty { video = (try? await client.detail(video.id)) ?? video }
-            guard SourceSwitch.episode(for: next, among: playingEpisodes, in: video.episodes) != nil else {
+            guard SourceSwitch.episodeOrCounterpart(for: next, among: playingEpisodes, in: video.episodes) != nil else {
                 self.log("next: \(standby.candidate.site.key) lacks the next episode"); return
             }
             let candidate = SourceTitleMatch.Candidate(site: standby.candidate.site, video: video)
@@ -931,7 +1238,9 @@ import TVCore
 
     /// Settings › Smart Source › Test Mode: acts out a long stall or a failure through the same move as a real one.
     func simulate(_ kind: Simulation) {
-        log("simulate \(kind == .stall ? "stall" : "failure")")
+        // Acted out: only this episode's in-memory policy and the move itself. Nothing is written to the source's
+        // record, its health or its search cooldown (a real stall files `SmartSourceStore.stalled` in `tick`).
+        log("simulate \(kind == .stall ? "stall" : "failure") (nothing filed)")
         var episode = state
         var decision = SmartSwitchPolicy.Decision.stay
         switch kind {

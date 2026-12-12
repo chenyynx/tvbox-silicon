@@ -52,7 +52,9 @@ import TVCore
             if store.isDead(key) || record.needsLogin { continue }
             var names: [String] = [match.video.name, match.video.remarks]
             for episode in match.video.episodes.prefix(50) { names.append(episode.flag) }
-            let guess = SmartTierGuess.resolve(names: names, sourceRecord: record.bestQuality?.tier)
+            // What this source really showed for the title (the player measured it) beats every name.
+            let measured: SmartQuality.Tier? = SmartMeasuredTiers.shared.tier(source: key, title: SmartQualityLock.scope(forTitle: match.video.name))
+            let guess = SmartTierGuess.resolve(measured: measured, names: names, sourceRecord: record.bestQuality?.tier)
             let hint = SmartQuality(tier: guess.tier)
             let score = store.score(key, hint: hint)
             picks.tiers[match.id] = guess.tier

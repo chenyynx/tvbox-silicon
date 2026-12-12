@@ -53,22 +53,27 @@ import TVCore
         var byKey: [String: Site] = [:]
         var planned: [SmartCandidateSearchPlan.Source] = []
         let now = Date()
+        // Why sources sit out: their answers failed twice running (`SourceHealth`), or their searches three times.
+        var healthPaused = 0
+        var searchCooling = 0
         for site in config.sites {
             guard byKey[site.key] == nil, site.key != playing, site.searchable, site.canBrowse(jarURL: jarURL) else { continue }
             guard !store.leftOutOfSearch(site, origin: origin), !AudioSources.isCandidate(site) else { continue }
             byKey[site.key] = site
             let key = SmartSourceStore.key(site, origin: origin)
             let score: Double = SmartSourceStore.shared.score(key, now: now).total
-            let cooling: Bool = SourceHealth.shared.paused(site, origin: origin, now: now)
-                || SmartSourceStore.shared.searchCoolingDown(key, now: now)
+            let paused: Bool = SourceHealth.shared.paused(site, origin: origin, now: now)
+            let searchCool: Bool = SmartSourceStore.shared.searchCoolingDown(key, now: now)
+            let cooling: Bool = paused || searchCool
             let drive: Bool = SmartDrive.isDrive(key: site.key, name: site.name, api: site.api)
+            if !drive, paused { healthPaused += 1 } else if !drive, searchCool { searchCooling += 1 }
             let position: Int = positions[site.key] ?? Int.max
             planned.append(SmartCandidateSearchPlan.Source(key: site.key, score: score, position: position,
                                                            isDrive: drive, coolingDown: cooling))
         }
         let order = plan.order(planned)
         let sites: [Site] = order.keys.compactMap { byKey[$0] }
-        Diagnostics.shared.record(.info, "smart", "search begin asked=\(sites.count) of=\(planned.count) skippedDrives=\(order.skippedDrives) skippedCooling=\(order.skippedCooling) width=\(plan.concurrency) enough=\(plan.enough)")
+        Diagnostics.shared.record(.info, "smart", "search begin asked=\(sites.count) of=\(planned.count) skippedDrives=\(order.skippedDrives) skippedCooling=\(order.skippedCooling) (health=\(healthPaused) search=\(searchCooling)) width=\(plan.concurrency) enough=\(plan.enough)")
 
         var found: [SourceTitleMatch.Candidate] = []
         var answered = 0
