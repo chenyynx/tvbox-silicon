@@ -169,10 +169,10 @@ private final class ExternalDisplayViewController: UIViewController {
 /// only while the player is on screen, so the system takes the display back once playback closes.
 struct ExternalDisplaySceneRegistrar: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        // The accessory registration is iOS 27 API: it is only compiled in by a toolchain that ships the iOS 27
-        // SDK (Swift 6.3+). Xcode 26 has no such types, so the plain controller is returned there and playback is
-        // unaffected; a newer toolchain picks the registration up again without further changes.
-        #if swift(>=6.3)
+        // The accessory registration is iOS 27 API, and Xcode 26's SDK has no such types: the Swift version says
+        // nothing about the SDK, so this is compiled in only when the build defines IOS27_SDK (a toolchain that
+        // ships the iOS 27 SDK). Until then the plain controller is returned and playback is unaffected.
+        #if IOS27_SDK
         if #available(iOS 27.0, *) { return ExternalDisplayAccessoryController() }
         #endif
         return UIViewController()
@@ -181,7 +181,7 @@ struct ExternalDisplaySceneRegistrar: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
 
-#if swift(>=6.3)
+#if IOS27_SDK
 @available(iOS 27.0, *)
 private final class ExternalDisplayAccessoryController: UIViewController {
     private var registration: UISceneAccessoryRegistration?
