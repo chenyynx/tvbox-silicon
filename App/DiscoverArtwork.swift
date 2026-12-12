@@ -320,14 +320,15 @@ struct DiscoverBackdrop: View {
                 // and a fade measured on the box began under it, so the picture stopped at a hard edge above the
                 // colour. Eased, over the picture's lower part: a straight ramp shows as a band where it starts and
                 // where it ends. Fitting the width, the foot is the picture's; otherwise the last quarter of the box.
-                let artStops: [Gradient.Stop]
-                if fitsWidth {
-                    let foot: CGFloat = min(1, pictureHeight / max(heroHeight, 1))
-                    artStops = Self.footFade(paint.color, from: max(0, foot - 0.32), to: foot)
-                } else {
-                    artStops = [.init(color: paint.color.opacity(0), location: 0.72),
-                                .init(color: paint.color, location: 1)]
-                }
+                // In a closure, not an if statement: this is a ViewBuilder body, where an if is conditional content.
+                let artStops: [Gradient.Stop] = {
+                    if fitsWidth {
+                        let foot: CGFloat = min(1, pictureHeight / max(heroHeight, 1))
+                        return Self.footFade(paint.color, from: max(0, foot - 0.32), to: foot)
+                    }
+                    return [.init(color: paint.color.opacity(0), location: 0.72),
+                            .init(color: paint.color, location: 1)]
+                }()
                 // The page's width for layout, the whole bleed for the art: in an overlay, so the wider art doesn't
                 // widen the page under the side bars.
                 Color.clear.frame(width: width, height: heroHeight).overlay(alignment: .top) {
