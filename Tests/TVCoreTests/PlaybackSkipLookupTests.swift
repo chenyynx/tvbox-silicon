@@ -432,5 +432,11 @@ private final class SkipSessionProtocol: URLProtocol, @unchecked Sendable {
         let probe = Self.probe
         Task { [request, probe] in await probe.start(request) }
     }
-    override func stopLoading() { Task { await Self.probe.stop() } }
+    override func stopLoading() {
+        // `Task { await Self.probe.stop() }` trips the compiler's region-based isolation checker
+        // ("pattern that the region-based isolation checker does not understand how to check");
+        // the local binding is the same probe, checked the same way startLoading does it.
+        let probe = Self.probe
+        Task { await probe.stop() }
+    }
 }
