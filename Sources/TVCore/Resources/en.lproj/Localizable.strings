@@ -3927,3 +3927,25 @@
 "was too slow" = "was too slow";
 "Switching to %@…" = "Switching to %@…";
 "Back to %@." = "Back to %@.";
+
+/* Smart source, after the first device test (Docs/smart-source.md) */
+"%@ · %lld sources" = "%@ · %lld sources";
+"Lock: %@" = "Lock: %@";
+"Looking…" = "Looking…";
+"No source with %@ was found." = "No source with %@ was found.";
+"No standby source yet. Looking for one…" = "No standby source yet. Looking for one…";
+"No standby" = "No standby";
+"Not sure these are the same title. Choose one?" = "Not sure these are the same title. Choose one?";
+"Play Best" = "Play Best";
+"Playing: %@" = "Playing: %@";
+"Selected: %@ · %@" = "Selected: %@ · %@";
+"Selected: %@" = "Selected: %@";
+"Shows the tier playing, the standby source and the quality lock over the player, with buttons that act out a stall or a failure." = "Shows the tier playing, the standby source and the quality lock over the player, with buttons that act out a stall or a failure.";
+"Simulate Failure" = "Simulate Failure";
+"Simulate Stall" = "Simulate Stall";
+"Smart Source Test Mode" = "Smart Source Test Mode";
+"Smart source isn't active for this video." = "Smart source isn't active for this video.";
+"Standby: %@" = "Standby: %@";
+"Switched to %@ · %@." = "Switched to %@ · %@.";
+"Test Mode" = "Test Mode";
+"This source already plays %@." = "This source already plays %@.";

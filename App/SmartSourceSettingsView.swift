@@ -11,6 +11,7 @@ struct SmartSourceSettingsView: View {
     @AppStorage(SmartSourceSettings.upgradeKey) private var upgrades = true
     @AppStorage(SmartSourceSettings.hideDeadKey) private var hidesDead = true
     @AppStorage(SmartSourceSettings.checkupKey) private var checkupDays = 7
+    @AppStorage(SmartSourceSettings.debugKey) private var debug = false
     @State private var confirmsReset = false
 
     var body: some View {
@@ -60,11 +61,18 @@ struct SmartSourceSettingsView: View {
                     }
                     .accessibilityIdentifier("settings.smartSource.checkup")
                     Button {
-                        store.checkSources()
+                        store.checkSourcesByHand()
                     } label: {
                         FormLabel(symbol: "waveform.path.ecg", tint: .pink, title: L10n.text("Check Every Source Now")).foregroundStyle(.primary)
                     }
                     .accessibilityIdentifier("settings.smartSource.checkNow")
+                }
+                SettingsGroup(footer: L10n.text("Shows the tier playing, the standby source and the quality lock over the player, with buttons that act out a stall or a failure.")) {
+                    Toggle(isOn: $debug) {
+                        FormLabel(symbol: "ladybug", tint: .indigo, title: L10n.text("Test Mode"))
+                    }
+                    .settingsSwitch()
+                    .accessibilityIdentifier("settings.smartSource.debug")
                 }
                 SettingsGroup {
                     Button(role: .destructive) { confirmsReset = true } label: {
@@ -77,6 +85,15 @@ struct SmartSourceSettingsView: View {
         .confirmationDialog(L10n.text("Forget What Smart Source Learned"), isPresented: $confirmsReset) {
             Button(L10n.text("Forget"), role: .destructive) { SmartSourceStore.shared.removeAll() }
         }
+    }
+}
+
+extension Store {
+    /// Check Sources started by the viewer: sources held back from search for failing searches are asked again too
+    /// (`SmartSearchCooldown`); the automatic checkup leaves them be.
+    func checkSourcesByHand(_ only: [Site]? = nil) {
+        SmartSourceStore.shared.clearSearchCooldowns()
+        checkSources(only)
     }
 }
 

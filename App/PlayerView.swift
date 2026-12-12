@@ -259,6 +259,8 @@ struct PlaybackView: View {
             #endif
             SkipNoticeView(session: session)
             SmartSwitchNoticeView(session: session)
+            SmartChoicesView(session: session)
+            SmartDebugOverlay(session: session)
             #endif
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "qaPlaybackProbe") {
@@ -2862,6 +2864,10 @@ private struct DesktopPlaybackView: View {
                 .animation(.easeOut(duration: 0.2), value: showsChrome)
                 DesktopVolumeLabel(hud: window.volumeHUD, session: session, saver: frames)
                 FrameSaverNotice(saver: frames, top: 60)
+                // Smart source's notices, its chooser and its test overlay, as over the iPhone and iPad picture.
+                SmartSwitchNoticeView(session: session)
+                SmartChoicesView(session: session)
+                SmartDebugOverlay(session: session)
                 // Under the top row of buttons, and with them: it goes when they do, so the picture is the viewer's
                 // again (#1446).
                 Group {

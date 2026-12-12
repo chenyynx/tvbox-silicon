@@ -194,6 +194,16 @@ final class SmartSourceFixesTests: XCTestCase {
         XCTAssertTrue(plan.shouldStop(decisive: 2))
     }
 
+    func testLockScopeIsSharedAcrossSources() {
+        XCTAssertEqual(SmartQualityLock.scope(forTitle: "怪奇物语第二季"), SmartQualityLock.scope(forTitle: "怪奇物语 第二季 4K"))
+        XCTAssertNotEqual(SmartQualityLock.scope(forTitle: "怪奇物语第二季"), SmartQualityLock.scope(forTitle: "怪奇物语"))
+        let defaults = UserDefaults(suiteName: "smart-lock-test")!
+        defaults.removePersistentDomain(forName: "smart-lock-test")
+        XCTAssertFalse(SmartSourceSettings.debug(defaults))
+        defaults.set(true, forKey: SmartSourceSettings.debugKey)
+        XCTAssertTrue(SmartSourceSettings.debug(defaults))
+    }
+
     func testNextEpisodePreselect() {
         XCTAssertFalse(SmartNextEpisode.shouldPrepare(position: 100, duration: 2700))
         XCTAssertTrue(SmartNextEpisode.shouldPrepare(position: 2590, duration: 2700))

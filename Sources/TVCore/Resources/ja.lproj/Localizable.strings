@@ -3927,3 +3927,25 @@
 "was too slow" = "was too slow";
 "Switching to %@…" = "Switching to %@…";
 "Back to %@." = "Back to %@.";
+
+/* Smart source, after the first device test (Docs/smart-source.md) */
+"%@ · %lld sources" = "%@ · %lld ソース";
+"Lock: %@" = "固定：%@";
+"Looking…" = "検索中…";
+"No source with %@ was found." = "%@ のソースが見つかりません。";
+"No standby source yet. Looking for one…" = "予備のソースはまだありません。探しています…";
+"No standby" = "予備なし";
+"Not sure these are the same title. Choose one?" = "同じ作品か確かではありません。選びますか？";
+"Play Best" = "最適なソースで再生";
+"Playing: %@" = "再生中：%@";
+"Selected: %@ · %@" = "選択中：%@ · %@";
+"Selected: %@" = "選択中：%@";
+"Shows the tier playing, the standby source and the quality lock over the player, with buttons that act out a stall or a failure." = "再生中の画質、予備のソース、画質の固定をプレーヤーに表示し、停止や失敗を模擬するボタンを付けます。";
+"Simulate Failure" = "失敗を模擬";
+"Simulate Stall" = "停止を模擬";
+"Smart Source Test Mode" = "スマートソースのテストモード";
+"Smart source isn't active for this video." = "この動画ではスマートソースは動作していません。";
+"Standby: %@" = "予備：%@";
+"Switched to %@ · %@." = "%@ · %@ に切り替えました。";
+"Test Mode" = "テストモード";
+"This source already plays %@." = "このソースはすでに %@ です。";

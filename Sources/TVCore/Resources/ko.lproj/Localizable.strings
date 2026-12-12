@@ -3927,3 +3927,25 @@
 "was too slow" = "was too slow";
 "Switching to %@…" = "Switching to %@…";
 "Back to %@." = "Back to %@.";
+
+/* Smart source, after the first device test (Docs/smart-source.md) */
+"%@ · %lld sources" = "%@ · 소스 %lld개";
+"Lock: %@" = "고정: %@";
+"Looking…" = "찾는 중…";
+"No source with %@ was found." = "%@ 소스를 찾지 못했습니다.";
+"No standby source yet. Looking for one…" = "아직 대기 소스가 없습니다. 찾는 중…";
+"No standby" = "대기 소스 없음";
+"Not sure these are the same title. Choose one?" = "같은 작품인지 확실하지 않습니다. 하나 고를까요?";
+"Play Best" = "최적 소스로 재생";
+"Playing: %@" = "재생 중: %@";
+"Selected: %@ · %@" = "선택됨: %@ · %@";
+"Selected: %@" = "선택됨: %@";
+"Shows the tier playing, the standby source and the quality lock over the player, with buttons that act out a stall or a failure." = "플레이어에 현재 화질, 대기 소스, 화질 고정을 표시하고 끊김과 재생 실패를 흉내 내는 버튼을 제공합니다.";
+"Simulate Failure" = "실패 흉내";
+"Simulate Stall" = "끊김 흉내";
+"Smart Source Test Mode" = "스마트 소스 테스트 모드";
+"Smart source isn't active for this video." = "이 동영상에서는 스마트 소스가 작동하지 않습니다.";
+"Standby: %@" = "대기: %@";
+"Switched to %@ · %@." = "%@ · %@(으)로 전환했습니다.";
+"Test Mode" = "테스트 모드";
+"This source already plays %@." = "이 소스는 이미 %@입니다.";

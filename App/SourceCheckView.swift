@@ -92,7 +92,7 @@ struct SourceCheckView: View {
             }
             // Opening the page the first time starts a check, once the sources have loaded; coming back shows the latest one.
             .task(id: store.subscription == nil) {
-                if store.subscription != nil, !check.running, check.finishedAt == nil { store.checkSources() }
+                if store.subscription != nil, !check.running, check.finishedAt == nil { store.checkSourcesByHand() }
             }
             #if DEBUG
             // `-qaRecheckSources <seconds>`: once the first check is done, Check These Again that many seconds later (#4418).
@@ -266,7 +266,7 @@ struct SourceCheckView: View {
     }
 
     private func toggle() {
-        if store.sourceCheck.running { store.sourceCheck.stop() } else { store.checkSources() }
+        if store.sourceCheck.running { store.sourceCheck.stop() } else { store.checkSourcesByHand() }
     }
 
     private func isHidden(_ site: Site) -> Bool {

@@ -1648,6 +1648,14 @@ import CoreAudio
     private func tryCatalogFallback(after failure: Error?, channel: Channel, details: String? = nil) -> Bool {
         guard PlaybackFailure.describe(failure).allowsAutomaticLineSwitch else { return false }
         #if !os(tvOS)
+        // One owner per failure (`SmartFailureOwner`): while smart source is already loading another source's copy,
+        // the failing item waits for it instead of starting a switch to this source's next line as well.
+        if SmartPlaybackCenter.shared.moveInFlight {
+            Diagnostics.shared.record(.info, "smart", "failure while a move loads: the move owns it")
+            detachItem(); observation = nil
+            beginLineSwitch(to: L10n.text("another source"), failedFlag: channel.historyContext?.episodeFlag, preservingDetails: details)
+            return true
+        }
         guard let next = onFallbackLine?() ?? SmartPlaybackCenter.shared.engine?.fallback() else { return false }
         #else
         guard let next = onFallbackLine?() else { return false }
@@ -1660,6 +1668,9 @@ import CoreAudio
     }
 
     /// The other line could not be resolved either: show why instead of loading forever, keeping earlier technical details.
+    /// A switch to another line of this episode is under way (`beginLineSwitch`), for smart source's one-owner rule.
+    var isSwitchingLine: Bool { switchNotice != nil && loading }
+
     func lineSwitchFailed(_ message: String) {
         guard switchNotice != nil else { return }
         switchNotice = nil; error = message; loading = false

@@ -188,6 +188,9 @@ public struct SmartSwitchPolicy: Sendable {
         return .switchNow(reason)
     }
 
+    /// Test mode (Settings › Smart Source): acts out a trigger, counted as a real one would be.
+    public mutating func simulate(_ reason: Reason) -> Decision { decide(reason) }
+
     /// The user undid an automatic switch: it doesn't count.
     public mutating func undone() { switches = max(0, switches - 1) }
 

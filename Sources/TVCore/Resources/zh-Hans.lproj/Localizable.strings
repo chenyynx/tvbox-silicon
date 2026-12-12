@@ -3927,3 +3927,25 @@
 "was too slow" = "速度太慢";
 "Switching to %@…" = "正在切换到 %@…";
 "Back to %@." = "已切回 %@。";
+
+/* Smart source, after the first device test (Docs/smart-source.md) */
+"%@ · %lld sources" = "%@ · %lld 个源";
+"Lock: %@" = "锁定：%@";
+"Looking…" = "正在查找…";
+"No source with %@ was found." = "没有找到 %@ 的源";
+"No standby source yet. Looking for one…" = "还没有备用源，正在查找…";
+"No standby" = "无备用源";
+"Not sure these are the same title. Choose one?" = "不确定是否同一部，要选一个吗？";
+"Play Best" = "播放最佳";
+"Playing: %@" = "当前：%@";
+"Selected: %@ · %@" = "已选：%@ 源 · %@";
+"Selected: %@" = "已选：%@ 源";
+"Shows the tier playing, the standby source and the quality lock over the player, with buttons that act out a stall or a failure." = "在播放器上显示当前画质、备用源和画质锁定，并提供模拟卡顿和播放失败的按钮。";
+"Simulate Failure" = "模拟失败";
+"Simulate Stall" = "模拟卡顿";
+"Smart Source Test Mode" = "智能选源测试模式";
+"Smart source isn't active for this video." = "此视频未启用智能选源。";
+"Standby: %@" = "备用：%@";
+"Switched to %@ · %@." = "已切到 %@ 源 · %@";
+"Test Mode" = "测试模式";
+"This source already plays %@." = "当前源已是 %@";

@@ -176,7 +176,7 @@ import Observation
     /// field and the history, and decides whether a repeated search is the same one. `GlobalSearch` converts the
     /// keyword it is handed, so the first page and every later page reach a source through this. Pure, so the
     /// off-main `GlobalSearch` can use it too.
-    nonisolated static func sourceKeyword(_ keyword: String) -> String {
+    public nonisolated static func sourceKeyword(_ keyword: String) -> String {
         NovelScript.simplified.convert(keyword.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
