@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" && xcodebuild -version
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/Library/Caches/tvbox-ffmpeg
@@ -31,6 +31,13 @@ jobs:
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: FFmpeg and libass
         run: Scripts/build-apple-ffmpeg.sh && Scripts/build-apple-libass.sh
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/Library/Caches/tvbox-ffmpeg
+            ~/Library/Caches/tvbox-libass
+          key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: Smart source tests
         run: swift test --filter 'SmartSource' 2>&1 | tee smart-tests.log
       - name: Fault-injection end-to-end
@@ -59,27 +66,40 @@ jobs:
         run: brew install xcodegen maven uv autoconf automake libtool cmake ninja meson || true
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '19' }
-      - uses: actions/cache@v4
+      - name: Restore media cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/Library/Caches/tvbox-ffmpeg
             ~/Library/Caches/tvbox-libass
-            ~/Library/Caches/tvbox-nodejs-mobile
-          key: media-ios-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh', 'Scripts/fetch-node-mobile.sh') }}
-      - uses: actions/cache@v4
+          key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
+      - name: Restore runtime cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             build/apple-runtime
             build/AppleRuntime
           key: apple-runtime-ios-${{ hashFiles('Scripts/build-apple-jvm.sh', 'Scripts/package-apple-runtime.sh', 'Scripts/build-apple-native-bindings.sh', 'Runtime/AppleRuntime/**') }}
-      - uses: actions/cache@v4
-        with:
-          path: build/ApplePython
-          key: apple-python-${{ hashFiles('Scripts/build-apple-python*.sh') }}
       - name: FFmpeg and libass
         run: Scripts/build-apple-ffmpeg.sh && Scripts/build-apple-libass.sh
+      - name: Save media cache
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/Library/Caches/tvbox-ffmpeg
+            ~/Library/Caches/tvbox-libass
+          key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: On-device Java runtime
         run: Scripts/package-apple-runtime.sh ios
+      - name: Save runtime cache
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/apple-runtime
+            build/AppleRuntime
+          key: apple-runtime-ios-${{ hashFiles('Scripts/build-apple-jvm.sh', 'Scripts/package-apple-runtime.sh', 'Scripts/build-apple-native-bindings.sh', 'Runtime/AppleRuntime/**') }}
       - name: Java host
         run: Scripts/build-java-host.sh && Scripts/sync-apple-javahost.sh iphoneos
       - name: On-device Python (optional; without it Python sources are off)
