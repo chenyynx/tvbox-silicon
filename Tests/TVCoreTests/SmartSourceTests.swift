@@ -444,9 +444,12 @@ final class SmartSourceTests: XCTestCase {
 
     func testSmoothOrderIsConsistent() {
         // Scores 2.5 apart in a chain: a strict weak order never says a < b < c < a.
-        let picks = (0..<12).map { i in
-            SmartCandidate(id: "\(i)", match: .identity, score: score(Double(50 + i), speed: Double(40 + i * 2), stability: Double(40 + i * 2)),
-                           variants: [SmartQuality(tier: i % 2 == 0 ? .uhd4k : .fhd1080)])
+        var picks: [SmartCandidate] = []
+        for i in 0..<12 {
+            let step = Double(i)
+            let tier: SmartQuality.Tier = i % 2 == 0 ? .uhd4k : .fhd1080
+            let value: SmartScore = score(50 + step, speed: 40 + 2 * step, stability: 40 + 2 * step)
+            picks.append(SmartCandidate(id: String(i), match: .identity, score: value, variants: [SmartQuality(tier: tier)]))
         }
         let ranked = SmartPicker.rank(picks.shuffled(), mode: .smooth).ranked.map(\.candidate.id)
         let again = SmartPicker.rank(picks.reversed(), mode: .smooth).ranked.map(\.candidate.id)
