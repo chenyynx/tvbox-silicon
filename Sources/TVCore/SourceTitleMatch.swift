@@ -128,3 +128,20 @@ public enum SourceSwitch {
         return index < other.count ? other[index] : nil
     }
 }
+
+extension SourceSwitch {
+    /// `episode(for:among:in:)`, with smart source's own mapping (`SmartEpisodeMap`) where that can't tell: drive files
+    /// numbered S02E06 (read as no number there, so they went by position) and a film whose playing line holds several
+    /// versions ("国语高清正片", "英语高清正片") against another copy's single feature.
+    public static func episodeOrCounterpart(for current: Episode?, among playing: [Episode], in episodes: [Episode]) -> Episode? {
+        guard let current else { return episodes.first }
+        func mapped() -> Episode? {
+            let index = SmartEpisodeMap.counterpart(current: SmartEpisodeMap.Item(name: current.name, flag: current.flag),
+                                                    playing: playing.map { SmartEpisodeMap.Item(name: $0.name, flag: $0.flag) },
+                                                    theirs: episodes.map { SmartEpisodeMap.Item(name: $0.name, flag: $0.flag) })
+            return index.map { episodes[$0] }
+        }
+        if TMDBMatch.episodeNumber(current.name) == nil, SmartEpisode.episode(current.name) != nil, let hit = mapped() { return hit }
+        return episode(for: current, among: playing, in: episodes) ?? mapped()
+    }
+}

@@ -2064,7 +2064,7 @@ import TVCore
             defer { if self.switchingSource == candidate.id { self.switchingSource = nil; self.sourceSwitchTask = nil } }
             do {
                 let video = try await client.detail(candidate.video.id)
-                guard let episode = SourceSwitch.episode(for: current, among: playingEpisodes, in: video.episodes) else {
+                guard let episode = SourceSwitch.episodeOrCounterpart(for: current, among: playingEpisodes, in: video.episodes) else {
                     throw TVError.unsupported(L10n.text("This source doesn't have this episode yet."))
                 }
                 let resolved = try await client.playback(episode)
