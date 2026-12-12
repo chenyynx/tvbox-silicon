@@ -38,6 +38,12 @@ jobs:
             ~/Library/Caches/tvbox-ffmpeg
             ~/Library/Caches/tvbox-libass
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
+      - name: Package for this toolchain
+        # The runner's Swift rejects @main in a file named main.swift without -parse-as-library (TVBoxProbe, a CLI the
+        # tests never run). CI-only; Package.swift in the repo is unchanged.
+        run: |
+          sed -i '' 's/.executableTarget(name: "TVBoxProbe", dependencies: \["TVCore"\])/.executableTarget(name: "TVBoxProbe", dependencies: ["TVCore"], swiftSettings: [.unsafeFlags(["-parse-as-library"])])/' Package.swift
+          grep -q 'parse-as-library' Package.swift
       - name: Smart source tests
         run: set -o pipefail; swift test --filter 'SmartSource' 2>&1 | tee smart-tests.log
       - name: Fault-injection end-to-end
@@ -91,6 +97,9 @@ jobs:
             ~/Library/Caches/tvbox-ffmpeg
             ~/Library/Caches/tvbox-libass
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
+      - name: Java host
+        # Before the runtime: its native bindings compile against host.jar and its libraries.
+        run: Scripts/build-java-host.sh
       - name: On-device Java runtime
         # The hosted runner's javac server times out under load ("No port file values materialized"): compile without it,
         # fewer jobs, and one retry. CI-only; the scripts in the repo are unchanged.
@@ -99,6 +108,8 @@ jobs:
           export JOBS=3
           Scripts/package-apple-runtime.sh ios || Scripts/package-apple-runtime.sh ios
       - name: Save runtime cache
+        # Even after a failure: the JVM build alone takes most of the job.
+        if: always()
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -106,8 +117,8 @@ jobs:
             build/apple-runtime
             build/AppleRuntime
           key: apple-runtime-ios-${{ hashFiles('Scripts/build-apple-jvm.sh', 'Scripts/package-apple-runtime.sh', 'Scripts/build-apple-native-bindings.sh', 'Runtime/AppleRuntime/**') }}
-      - name: Java host
-        run: Scripts/build-java-host.sh && Scripts/sync-apple-javahost.sh iphoneos
+      - name: Java host into the runtime
+        run: Scripts/sync-apple-javahost.sh iphoneos
       - name: On-device Python (optional; without it Python sources are off)
         continue-on-error: true
         run: brew install python@3.14 && Scripts/build-apple-python.sh ios
