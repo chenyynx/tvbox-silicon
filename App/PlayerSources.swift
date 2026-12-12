@@ -25,13 +25,17 @@ import TVCore
         }
         order = positions
         search.order = store.sourceOrder
+        // The score is resolved before the closure: with the ternary inline the type checker gives up on the whole
+        // closure ("failed to produce diagnostic for expression").
+        let score: (@Sendable (SourceTitleMatch.Candidate) -> Double)? = SmartSourceSettings.enabled()
+            ? SmartRanking.score(origin: config.origin)
+            : nil
         search.onResult = { [weak self] result in
             guard let self, result.site.key != site, let videos = result.page?.videos, !videos.isEmpty else { return }
             let more = SourceTitleMatch.candidates(videos, site: result.site, wanted: wanted)
             guard !more.isEmpty else { return }
             self.found += more
-            self.matches = SourceTitleMatch.ranked(self.found, sourceOrder: self.order,
-                                                  score: SmartSourceSettings.enabled() ? SmartRanking.score(origin: config.origin) : nil)
+            self.matches = SourceTitleMatch.ranked(self.found, sourceOrder: self.order, score: score)
         }
         // As Discover's title page: listening sources and sources left out of search aren't asked (#2293, #1552).
         search.search(name, config: config) { [store] candidate in
