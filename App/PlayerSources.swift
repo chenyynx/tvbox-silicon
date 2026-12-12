@@ -17,7 +17,13 @@ import TVCore
         guard !started, let config = store.subscription else { return }
         started = true
         let wanted = SourceTitleMatch.Wanted(names: [name], year: year.flatMap { Int($0.prefix(4)) })
-        order = Dictionary(store.recommendationSites(config).enumerated().map { ($1.key, $0) }) { first, _ in first }
+        // Built in a loop: the Dictionary(...) one-liner makes the type checker give up ("failed to produce
+        // diagnostic for expression"). First index wins, as the old merge closure did.
+        var positions: [String: Int] = [:]
+        for (index, site) in store.recommendationSites(config).enumerated() where positions[site.key] == nil {
+            positions[site.key] = index
+        }
+        order = positions
         search.order = store.sourceOrder
         search.onResult = { [weak self] result in
             guard let self, result.site.key != site, let videos = result.page?.videos, !videos.isEmpty else { return }
