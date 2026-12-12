@@ -722,7 +722,7 @@ import TVCore
         guard store.switchingSource == nil else { log("switch \(why): \(SmartNoOp.switching.rawValue)"); return false }
         let reading = session?.position ?? 0
         let live: Double = reading.isFinite ? reading : 0
-        let advancing = (session?.showsPicture ?? false) && !stalled && !(session?.paused ?? true)
+        let advancing: Bool = (session?.showsPicture ?? false) && !stalled && !(session?.paused ?? true)
         let position = SmartResumePoint.choose(captured: captured, live: live, advancing: advancing)
         let duration = session?.duration ?? 0
         // The player's timeline is the playlist as served when its length matches that, else the one with ads cut.
@@ -764,8 +764,10 @@ import TVCore
         }
         text = text.replacingOccurrences(of: "  ", with: " ")
         if estimated { text += " " + L10n.text("The other copy differs a little: started near the same moment.") }
-        let mappedLog = mapped.map { Int($0) } ?? -1
-        log("switch \(why) \(catalog.client.site.key) -> \(standby.candidate.site.key) at=\(Int(position)) captured=\(Int(captured ?? -1)) live=\(Int(live)) mapped=\(mappedLog) exact=\(alignment != .none)")
+        let mappedLog: Int = mapped.map { Int($0) } ?? -1
+        let capturedLog: Int = captured.map { Int($0) } ?? -1
+        let exact: Bool = alignment != .none
+        log("switch \(why) \(catalog.client.site.key) -> \(standby.candidate.site.key) at=\(Int(position)) captured=\(capturedLog) live=\(Int(live)) mapped=\(mappedLog) exact=\(exact)")
         flush()
         center.beginHandoff(root: root, to: standby.candidate, text: text)
         self.standby = nil

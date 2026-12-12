@@ -1667,10 +1667,10 @@ import CoreAudio
         return true
     }
 
-    /// The other line could not be resolved either: show why instead of loading forever, keeping earlier technical details.
     /// A switch to another line of this episode is under way (`beginLineSwitch`), for smart source's one-owner rule.
     var isSwitchingLine: Bool { switchNotice != nil && loading }
 
+    /// The other line could not be resolved either: show why instead of loading forever, keeping earlier technical details.
     func lineSwitchFailed(_ message: String) {
         guard switchNotice != nil else { return }
         switchNotice = nil; error = message; loading = false
