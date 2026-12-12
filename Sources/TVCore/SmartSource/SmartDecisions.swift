@@ -6,6 +6,8 @@ public enum SmartNoOp: String, Sendable, Equatable {
     case disabled, autoSwitchOff, notCurrent, noStandby, standbyStale, switching, lineSwitching
     case alreadyUpgraded, notSharper, playingTierUnknown, doesNotFit, upgradesOff
     case lockSatisfied, lockNotFound, noLock, notShowingPicture, limitReached, driveSource
+    /// Anti ping-pong and no downgrade on a stall (`SmartMoveGuard`), and one decision at a time (`SmartMoveGate`).
+    case lowerTier, recentlyLeft, userRejected, debounced
 }
 
 /// Whether the standby should replace what plays without a failure: the viewer's quality lock, or 先播后升.

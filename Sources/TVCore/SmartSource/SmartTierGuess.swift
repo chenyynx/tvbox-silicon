@@ -19,10 +19,12 @@ public enum SmartTierGuess {
 
     // Order matters: the sharpest word in a name wins ("蓝光4K" is 4K, "4K 1080P可选" is 4K).
     private static let patterns: [(tier: SmartQuality.Tier, regex: NSRegularExpression)] = [
-        (.uhd4k, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(4k|2160[pi]?|uhd|超高清)(?![0-9a-z集话話回期])|蓝光\s*4k|藍光\s*4k|原盘4k"#)),
-        (.qhd2k, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(2k|1440[pi]?|qhd)(?![0-9a-z集话話回期])"#)),
-        (.fhd1080, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(1080[pi]?|fhd|bluray|blu-ray|bdrip)(?![0-9a-z集话話回期])|蓝光|藍光|原盘|原盤|全高清"#)),
-        (.hd720, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(720[pi]?|hd)(?![0-9a-z集话話回期])|超清|高清"#)),
+        // A number glued to letters still states a tier ("VIP4K", "HD1080P", "1920x1080"); only another digit before
+        // it makes it part of something else ("14K").
+        (.uhd4k, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(4k|2160[pi]?)(?![0-9集话話回期])|(?<![0-9a-z])(uhd)(?![0-9a-z])|超高清|蓝光\s*4k|藍光\s*4k|原盘4k"#)),
+        (.qhd2k, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(2k|1440[pi]?)(?![0-9a-z集话話回期])|(?<![0-9a-z])(qhd)(?![0-9a-z])"#)),
+        (.fhd1080, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(1080[pi]?)(?![0-9集话話回期])|(?<![0-9a-z])(fhd|bluray|blu-ray|bdrip)(?![0-9a-z])|蓝光|藍光|原盘|原盤|全高清"#)),
+        (.hd720, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(720[pi]?)(?![0-9a-z集话話回期])|(?<![0-9a-z])(hd)(?![0-9a-z])|超清|高清"#)),
         (.sd, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(480[pi]?|360[pi]?|540[pi]?|sd)(?![0-9a-z集话話回期])|标清|標清|流畅|流暢"#)),
     ]
 
