@@ -199,9 +199,11 @@ struct MusicLocalArtistView: View {
                     .fixedSize()
                 }
                 .padding(.bottom, 20)
-                let tracks = tracks ?? []
-                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                    MusicTrackRow(track: track, picker: picker, pickable: tracks) { store.music.play(MusicOwnPlayButtons.queue(tracks, start: index, source: title)) }
+                // Not `tracks`: a local of that name shadows the property for the whole closure, and the reads
+                // above it then see the non-optional array.
+                let list = tracks ?? []
+                ForEach(Array(list.enumerated()), id: \.element.id) { index, track in
+                    MusicTrackRow(track: track, picker: picker, pickable: list) { store.music.play(MusicOwnPlayButtons.queue(list, start: index, source: title)) }
                 }
             }
             .glassRowInsets()
