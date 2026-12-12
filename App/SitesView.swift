@@ -1218,7 +1218,7 @@ struct SiteCard: View {
                 HStack(spacing: 6) {
                     Text(label.parts[0]).font(.headline).lineLimit(1)
                         .foregroundStyle(focused ? Color.black : runs ? Color.primary : Color.secondary)
-                    if runs { SourceHealthDot(status: store.health(of: site)) }
+                    if runs { SourceHealthDot(status: store.health(of: site)); SmartClassTag(site: site) }
                     if dimmed { Text(L10n.text("Hidden")).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 if !detail.isEmpty {

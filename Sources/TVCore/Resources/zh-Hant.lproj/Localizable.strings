@@ -3894,3 +3894,34 @@
 /* What the feedback page sends (#6010) */
 "Also sent with your feedback: the diagnostic log (only the developer sees it), and the subscription list and recently played shown under Included Details (they appear in the public issue). To leave them out, turn off Included Details and Attach Diagnostic Log before you send." = "這則意見回饋還會一併傳送：診斷日誌（僅開發者可見），以及「附帶資訊」中顯示的訂閱列表和最近播放紀錄（會出現在公開的 Issue 中）。如果不想傳送，請在傳送前關閉「附帶資訊」和「附帶診斷日誌」。";
 "Copy Title" = "拷貝標題";
+
+/* Smart source (Docs/smart-source.md) */
+"A source that failed its last three answers and answered nothing for a week is left out of search until a checkup finds it working again." = "最近三次请求都失败、且一周内没有成功过的源，不再参与搜索，直到体检发现它恢复。";
+"Adaptive plays the sharpest copy your connection carries. Best Quality always plays the sharpest. Smoothest plays the copy that starts fastest and stalls least." = "自适应：播放当前网速能流畅承载的最高画质。画质优先：总是播放最高画质。流畅优先：播放起播最快、卡顿最少的源。";
+"Adaptive" = "自适应";
+"Automatic Checkup" = "自动体检";
+"Best Quality" = "画质优先";
+"Check Every Source Now" = "立即体检所有源";
+"Dead" = "失效";
+"Every %lld days" = "每 %lld 天";
+"Forget What Smart Source Learned" = "清除智能选源的数据";
+"Forget" = "清除";
+"Learns how each source plays on this device (speed, stalls, real picture quality) and plays every title from its best copy. Nothing leaves this device." = "在本机记录每个源的表现（速度、卡顿、真实画质），每部影片自动从最好的源播放。数据只保存在本机。";
+"Leave Dead Sources Out of Search" = "失效源不参与搜索";
+"Looking for %@ on other sources…" = "正在其他源中寻找 %@…";
+"Picking" = "选源方式";
+"Play First, Then Upgrade" = "先播后升";
+"Quality on Every Source" = "全网画质";
+"Smart Source" = "智能选源";
+"Smoothest" = "流畅优先";
+"Stable" = "稳定";
+"Switch Sources Automatically" = "自动换源";
+"Switched to %@ %@." = "已切换到 %@ %@。";
+"The other copy differs a little: started near the same moment." = "新源的版本略有差异，已从相近位置继续播放。";
+"This source %@. Switched to %@ %@." = "当前源%@，已切换到 %@ %@。";
+"This source keeps stalling. Try Change Source." = "当前源持续卡顿，可以试试手动换源。";
+"When a source fails, stalls twice in a minute, or downloads slower than it plays, the same episode goes on from another source at the same moment. Each move can be undone for 8 seconds, at most 3 per episode." = "当前源失败、一分钟内卡顿两次，或下载速度跟不上播放时，自动换到其他源，从同一时刻继续。每次切换 8 秒内可撤销，每集最多自动切换 3 次。";
+"another source" = "其他源";
+"didn't play" = "无法播放";
+"kept stalling" = "持续卡顿";
+"was too slow" = "速度太慢";

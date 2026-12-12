@@ -16,6 +16,8 @@ public actor SmartProbe {
         public var variants: [SmartQuality]
         /// The media playlist read (the sharpest variant's), for alignment and the episode's length.
         public var media: SmartHLS.Media?
+        /// Where the media playlist was read from: its segments' addresses are relative to it.
+        public var mediaBase: URL?
         public var adBreaks: Int
         /// Bits per second one segment (or the first megabytes of a file) came at.
         public var speed: Double?
@@ -84,7 +86,7 @@ public actor SmartProbe {
         guard let text = HLSSanitizer.text(data), text.contains("#EXT") else {
             // Not a playlist: a file. Its first bytes time the connection; its picture is the player's to tell.
             let speed = measureSpeed ? Self.speed(bytes: data.count, seconds: response.seconds) : nil
-            return Result(url: url, variants: [], media: nil, adBreaks: 0, speed: speed)
+            return Result(url: url, variants: [], media: nil, mediaBase: nil, adBreaks: 0, speed: speed)
         }
         var variants: [SmartQuality] = [], mediaText: String? = text, mediaBase = base
         if SmartHLS.isMaster(text) {
@@ -107,7 +109,7 @@ public actor SmartProbe {
                 speed = Self.speed(bytes: body.count, seconds: answer.seconds)
             }
         }
-        return Result(url: url, variants: variants, media: media.map { SmartHLS.content($0, base: mediaBase) }, adBreaks: ads, speed: speed)
+        return Result(url: url, variants: variants, media: media.map { SmartHLS.content($0, base: mediaBase) }, mediaBase: mediaBase, adBreaks: ads, speed: speed)
     }
 
     struct Answer { var url: URL?; var seconds: Double }

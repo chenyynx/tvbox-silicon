@@ -49,6 +49,14 @@ extension Store {
             if outcome == .timedOut {
                 await SourceHealth.shared.record(site, origin: origin, seconds: Double(timeout), error: URLError(.timedOut))
             }
+            // Smart source's checkup: the answer counts toward the source's record, and a dead one answering comes back.
+            let key = SmartSourceStore.key(site, origin: origin)
+            switch outcome {
+            case .working: await SmartSourceStore.shared.request(.search, key: key, error: nil)
+            case .failed, .timedOut: await SmartSourceStore.shared.request(.search, key: key, error: URLError(.badServerResponse))
+            case .skipped: break
+            }
+            if outcome != .skipped { await SmartSourceStore.shared.probed(key: key) }
             return outcome
         }
     }

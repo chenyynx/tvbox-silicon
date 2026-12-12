@@ -115,6 +115,15 @@ import Network
         SmartScore.compute(record: record(key), hint: hint, context: context(now: now), now: now)
     }
 
+    /// Scores read off a copy of the records, for sorting off the main actor or inside a sort.
+    public func scorer(origin: URL, now: Date = Date()) -> @Sendable (Site) -> Double {
+        let records = self.records, context = context(now: now)
+        return { site in
+            let record = records[SmartSourceStore.key(site, origin: origin)] ?? SmartSourceRecord()
+            return SmartScore.compute(record: record, context: context, now: now).total
+        }
+    }
+
     public func sourceClass(_ key: String, now: Date = Date()) -> SmartSourceClass {
         SmartSourceClass.classify(record: record(key), now: now)
     }

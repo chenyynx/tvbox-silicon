@@ -750,6 +750,7 @@ import TVCore
     }
     /// Refetches enabled subscriptions whose cached copy is gone.
     func restoreSubscription() async {
+        defer { scheduleSmartCheckup() }
         let missing = subscriptions.filter { $0.enabled && documents[$0.address] == nil }
         guard !missing.isEmpty, !importing else { return }
         importing = true
@@ -1005,6 +1006,7 @@ import TVCore
         sourceOrder.moveOrigin(from: old, to: new)
         sourceFolders.moveOrigin(from: old, to: new)
         SourceHealth.shared.moveOrigin(from: old, to: new)
+        SmartSourceStore.shared.moveOrigin(from: old, to: new)
         playbackHistory.moveOrigin(from: old, to: new)
         favorites.moveOrigin(from: old, to: new)
         EpisodeSkipSettings.moveOrigin(from: old, to: new, defaults: playbackDefaults)
@@ -1585,9 +1587,27 @@ import TVCore
         sourceOrder.save(sites, origin: config.origin)
     }
 
+    /// Smart source's automatic checkup (Settings › Smart Source): every few days, a minute after launch, Check Sources
+    /// runs once, so dead sources are found and the ones that came back return to search.
+    func scheduleSmartCheckup() {
+        let days = SmartSourceSettings.checkupDays()
+        guard SmartSourceSettings.enabled(), days > 0 else { return }
+        let key = "smartSource.lastCheckup"
+        let last = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
+        guard Date().timeIntervalSince(last) >= Double(days) * 86400 else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            guard let self, self.subscription != nil, !self.sourceCheck.running else { return }
+            UserDefaults.standard.set(Date(), forKey: key)
+            self.checkSources()
+        }
+    }
+
     /// A source a search doesn't ask: hidden, or left out of search only (`SearchSources`).
     func leftOutOfSearch(_ site: Site, origin: URL) -> Bool {
         hiddenSources.contains(site, origin: origin) || !searchSources.includes(site, origin: origin)
+            // Smart source: a source dead for a week is left out until it answers a checkup again (Settings › Smart Source).
+            || (SmartSourceSettings.hidesDead() && SmartSourceStore.shared.isDead(SmartSourceStore.key(site, origin: origin)))
     }
 
     /// The sources page's sections: pinned, built-in, then one per subscription.
@@ -2020,7 +2040,8 @@ import TVCore
 
     /// Change Source in the player (#3981): the episode playing, from `candidate`'s copy of the title, in the same player,
     /// from `position`. Going back to the search results to pick another source was the only way before.
-    func switchSource(to candidate: SourceTitleMatch.Candidate, from channel: Channel, position: Double?) {
+    func switchSource(to candidate: SourceTitleMatch.Candidate, from channel: Channel, position: Double?,
+                      failed: ((String) -> Void)? = nil) {
         guard playing == channel, let config = subscription, let context = channel.historyContext,
               let catalog = catalog(for: channel) else { return }
         sourceSwitchTask?.cancel()
@@ -2055,6 +2076,7 @@ import TVCore
                 guard !Task.isCancelled, self.playing == channel else { return }
                 Diagnostics.shared.failure("catalog", "switch source \(client.reportContext)", error)
                 self.sourceSwitchError = ErrorPresentation.reason(for: error)
+                failed?(ErrorPresentation.reason(for: error))
             }
         }
     }

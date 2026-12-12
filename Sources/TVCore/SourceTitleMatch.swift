@@ -23,6 +23,10 @@ public enum SourceTitleMatch {
         public var id: String { site.key + "\u{1F}" + video.id }
         public static func == (lhs: Candidate, rhs: Candidate) -> Bool { lhs.id == rhs.id }
 
+        public init(site: Site, video: Video, laterSeason: Int? = nil, year: Year = .unknown, position: Int = 0) {
+            self.site = site; self.video = video; self.laterSeason = laterSeason; self.year = year; self.position = position
+        }
+
         /// The work itself in the year it came out: nothing better can turn up, so it can show at once.
         public var decisive: Bool { laterSeason == nil && year == .same }
     }
@@ -77,10 +81,12 @@ public enum SourceTitleMatch {
     /// Best first: the work itself before its later seasons (those in season order), then a matching year before none
     /// given before another year, then the sources in the viewer's Watch Now order (`sourceOrder`, by source key;
     /// unlisted ones last), then each source's own order.
-    public static func ranked(_ candidates: [Candidate], sourceOrder: [String: Int]) -> [Candidate] {
-        candidates.sorted { lhs, rhs in
-            let left = (lhs.laterSeason ?? 0, lhs.year.rawValue, sourceOrder[lhs.site.key] ?? .max, lhs.position)
-            let right = (rhs.laterSeason ?? 0, rhs.year.rawValue, sourceOrder[rhs.site.key] ?? .max, rhs.position)
+    /// With `score` (smart source, Docs/smart-source.md), the better-scored source comes before the Watch Now order.
+    public static func ranked(_ candidates: [Candidate], sourceOrder: [String: Int], score: ((Candidate) -> Double)? = nil) -> [Candidate] {
+        let points = score.map { score in Dictionary(candidates.map { ($0.id, -Int((score($0) * 10).rounded())) }) { first, _ in first } } ?? [:]
+        return candidates.sorted { lhs, rhs in
+            let left = (lhs.laterSeason ?? 0, lhs.year.rawValue, points[lhs.id] ?? 0, sourceOrder[lhs.site.key] ?? .max, lhs.position)
+            let right = (rhs.laterSeason ?? 0, rhs.year.rawValue, points[rhs.id] ?? 0, sourceOrder[rhs.site.key] ?? .max, rhs.position)
             return left == right ? lhs.site.key < rhs.site.key : left < right
         }
     }

@@ -240,11 +240,14 @@ struct GlobalSearchView: View {
         guard let origin = store.subscription?.origin else { return [:] }
         var ranks: [String: Int] = [:]
         for result in model.matches {
-            ranks[result.id] = switch SourceHealth.shared.status(result.site, origin: origin) {
+            let health = switch SourceHealth.shared.status(result.site, origin: origin) {
             case .failing: 2
             case .unstable: 1
             default: 0
             }
+            // Smart source: within each health, the better-scored source first (Docs/smart-source.md).
+            ranks[result.id] = health * 1000 + (SmartSourceSettings.enabled()
+                ? 100 - Int(SmartSourceStore.shared.score(SmartSourceStore.key(result.site, origin: origin)).total.rounded()) : 0)
         }
         return ranks
     }

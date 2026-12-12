@@ -143,7 +143,7 @@ struct PlayerQualityItems: View {
     @Environment(Store.self) private var store
 
     static func offered(_ channel: Channel, _ session: PlaybackSession) -> Bool {
-        channel.qualities.count > 1 || session.qualities.count > 1
+        channel.qualities.count > 1 || session.qualities.count > 1 || SmartPlaybackCenter.offered(channel)
     }
 
     var body: some View {
@@ -158,6 +158,10 @@ struct PlayerQualityItems: View {
         if session.qualities.count > 1 {
             if channel.qualities.count > 1 { Divider() }
             QualityPicker(session: session)
+        }
+        if SmartPlaybackCenter.offered(channel) {
+            if channel.qualities.count > 1 || session.qualities.count > 1 { Divider() }
+            SmartQualityItems(channel: channel)
         }
     }
 }

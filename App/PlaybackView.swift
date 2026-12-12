@@ -450,6 +450,9 @@ import CoreAudio
         let seconds = player.currentTime().seconds
         let waited = max(0, Date().timeIntervalSince(openedAt) - delay)
         Diagnostics.shared.record(.info, "player", "picture after=\(String(format: "%.2f", waited))s at=\(seconds.isFinite ? Int(seconds) : -1)s frame=\(frame)")
+        #if !os(tvOS)
+        SmartPlaybackCenter.shared.engine?.pictureShown(after: waited)
+        #endif
     }
     /// The sound is held back while a playlist plays with no picture yet (#3582): one whose picture this device can't
     /// draw plays its sound alone for the seconds `checkSegmentedPicture` takes to tell, and it was heard over the
@@ -673,6 +676,8 @@ import CoreAudio
     @ObservationIgnored private var volumeSave: Task<Void, Never>?
     private(set) var quality: Int?
     private var playing: Channel?
+    /// The channel this session plays, for smart source (`SmartPlayback`).
+    var playingChannel: Channel? { playing }
     /// What plays now, its live room or plugin address already resolved: what a TV is sent (#749).
     var castChannel: Channel? { playing }
     /// The episode plays from a download on this device, which no server or connection holds up.
@@ -1626,11 +1631,23 @@ import CoreAudio
         Diagnostics.shared.record(.info, "player", "catalog quality switch to \(name)")
     }
 
+    /// Smart source's quality lock (`SmartQualityLock`): at most this many lines of picture from an HLS stream's variants;
+    /// nil lets AVPlayer choose any.
+    func capPicture(height: Int?) {
+        let size = height.map { CGSize(width: Double($0) * 16 / 9, height: Double($0)) } ?? .zero
+        item?.preferredMaximumResolution = size
+        Diagnostics.shared.record(.info, "player", "smart cap height=\(height ?? 0)")
+    }
+
     /// Tries the next safe line of the same catalog episode (bounded by `PlaybackLineFallback`), returning true if
     /// a switch started (#2560). Offline failures affect every line and never trigger an automatic switch.
     private func tryCatalogFallback(after failure: Error?, channel: Channel, details: String? = nil) -> Bool {
         guard PlaybackFailure.describe(failure).allowsAutomaticLineSwitch else { return false }
+        #if !os(tvOS)
+        guard let next = onFallbackLine?() ?? SmartPlaybackCenter.shared.engine?.fallback() else { return false }
+        #else
         guard let next = onFallbackLine?() else { return false }
+        #endif
         retrying(via: "catalog-line")
         detachItem(); observation = nil
         beginLineSwitch(to: next, failedFlag: channel.historyContext?.episodeFlag, preservingDetails: details)
@@ -3334,6 +3351,13 @@ import CoreAudio
         if transfer.received == 0, transfer.loaded == 0, next.received > 0 || next.loaded > 0 { note(L10n.text("Receiving video from %@", Self.server(next.host))) }
         if let failure = next.failure, failure != transfer.failure { note(L10n.text("Trouble with %@ (%@), trying again", Self.server(next.host), failure)) }
         transfer = next
+        #if !os(tvOS)
+        // Smart source: what this second of playback says about the source (Docs/smart-source.md).
+        SmartPlaybackCenter.shared.engine?.tick(
+            waiting: player.timeControlStatus == .waitingToPlayAtSpecifiedRate && player.reasonForWaitingToPlay == .toMinimizeStalls,
+            playing: player.timeControlStatus == .playing, received: next.bytesPerSecond, required: next.required,
+            presentation: item.presentationSize)
+        #endif
         #if DEBUG
         if QALaunch.page?.hasPrefix("play-source:") == true || QALaunch.page == "resume-last" || UserDefaults.standard.string(forKey: "qaPlay") != nil
             || UserDefaults.standard.string(forKey: "qaPlayURL") != nil || UserDefaults.standard.string(forKey: "qaPlayCaching") != nil

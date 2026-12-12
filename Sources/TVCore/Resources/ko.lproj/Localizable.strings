@@ -3894,3 +3894,34 @@
 /* What the feedback page sends (#6010) */
 "Also sent with your feedback: the diagnostic log (only the developer sees it), and the subscription list and recently played shown under Included Details (they appear in the public issue). To leave them out, turn off Included Details and Attach Diagnostic Log before you send." = "이 피드백과 함께 진단 로그(개발자만 볼 수 있음), 그리고 ‘포함된 세부 정보’에 표시되는 구독 목록과 최근 재생 기록(공개 이슈에 나타남)도 전송됩니다. 보내고 싶지 않다면 보내기 전에 ‘포함된 세부 정보’와 ‘진단 로그 첨부’를 끄세요.";
 "Copy Title" = "제목 복사";
+
+/* Smart source (Docs/smart-source.md) */
+"A source that failed its last three answers and answered nothing for a week is left out of search until a checkup finds it working again." = "A source that failed its last three answers and answered nothing for a week is left out of search until a checkup finds it working again.";
+"Adaptive plays the sharpest copy your connection carries. Best Quality always plays the sharpest. Smoothest plays the copy that starts fastest and stalls least." = "Adaptive plays the sharpest copy your connection carries. Best Quality always plays the sharpest. Smoothest plays the copy that starts fastest and stalls least.";
+"Adaptive" = "Adaptive";
+"Automatic Checkup" = "Automatic Checkup";
+"Best Quality" = "Best Quality";
+"Check Every Source Now" = "Check Every Source Now";
+"Dead" = "Dead";
+"Every %lld days" = "Every %lld days";
+"Forget What Smart Source Learned" = "Forget What Smart Source Learned";
+"Forget" = "Forget";
+"Learns how each source plays on this device (speed, stalls, real picture quality) and plays every title from its best copy. Nothing leaves this device." = "Learns how each source plays on this device (speed, stalls, real picture quality) and plays every title from its best copy. Nothing leaves this device.";
+"Leave Dead Sources Out of Search" = "Leave Dead Sources Out of Search";
+"Looking for %@ on other sources…" = "Looking for %@ on other sources…";
+"Picking" = "Picking";
+"Play First, Then Upgrade" = "Play First, Then Upgrade";
+"Quality on Every Source" = "Quality on Every Source";
+"Smart Source" = "Smart Source";
+"Smoothest" = "Smoothest";
+"Stable" = "Stable";
+"Switch Sources Automatically" = "Switch Sources Automatically";
+"Switched to %@ %@." = "Switched to %@ %@.";
+"The other copy differs a little: started near the same moment." = "The other copy differs a little: started near the same moment.";
+"This source %@. Switched to %@ %@." = "This source %@. Switched to %@ %@.";
+"This source keeps stalling. Try Change Source." = "This source keeps stalling. Try Change Source.";
+"When a source fails, stalls twice in a minute, or downloads slower than it plays, the same episode goes on from another source at the same moment. Each move can be undone for 8 seconds, at most 3 per episode." = "When a source fails, stalls twice in a minute, or downloads slower than it plays, the same episode goes on from another source at the same moment. Each move can be undone for 8 seconds, at most 3 per episode.";
+"another source" = "another source";
+"didn't play" = "didn't play";
+"kept stalling" = "kept stalling";
+"was too slow" = "was too slow";

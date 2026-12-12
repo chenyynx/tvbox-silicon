@@ -970,6 +970,8 @@ private struct DiscoverSeasonPicker: View {
 /// results, history and tab stay as they were. The best match's episodes show on the page, the other matches under
 /// Change Source. One per title for the session, so coming back to a title doesn't search again.
 @MainActor @Observable final class DiscoverSources {
+    /// Smart source ranks the copies by their sources' records (Docs/smart-source.md); nil when it is off.
+    @ObservationIgnored private var smartOrigin: URL?
     let search = SearchModel()
     /// The results that are the title, best first (`SourceTitleMatch.ranked`).
     private(set) var matches: [SourceTitleMatch.Candidate] = []
@@ -1033,6 +1035,7 @@ private struct DiscoverSeasonPicker: View {
             search.reset()
         }
         order = Dictionary(store.recommendationSites(config).enumerated().map { ($1.key, $0) }) { first, _ in first }
+        smartOrigin = SmartSourceSettings.enabled() ? config.origin : nil
         search.order = store.sourceOrder
         search.onResult = { [weak self] in self?.absorb($0) }
         search.onProgress = { [weak self] in self?.settle() }
@@ -1102,7 +1105,7 @@ private struct DiscoverSeasonPicker: View {
             pending -= 1
             if !more.isEmpty {
                 found += more
-                matches = SourceTitleMatch.ranked(found, sourceOrder: order)
+                matches = SourceTitleMatch.ranked(found, sourceOrder: order, score: smartOrigin.map(SmartRanking.score(origin:)))
             }
             settle()
         }

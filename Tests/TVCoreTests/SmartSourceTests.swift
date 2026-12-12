@@ -373,4 +373,17 @@ final class SmartSourceTests: XCTestCase {
         XCTAssertEqual(ResumeMapping.position(600, from: 2700, to: 3000, alignment: .exact(612)), .seek(611, estimated: false))
         XCTAssertEqual(ResumeMapping.position(2, from: nil, to: nil), .seek(0, estimated: false))
     }
+
+    // MARK: Stitching
+
+    func testStitchPairsSameEncodeSegments() throws {
+        let body = film(40)
+        let a = try XCTUnwrap(SmartHLS.media(media(body)))
+        let b = try XCTUnwrap(SmartHLS.media(media([12.5] + body, host: "cdn.b")))
+        let stitch = SmartStitch()
+        XCTAssertEqual(stitch.register(from: a, base: nil, to: b, toBase: nil), 40)
+        XCTAssertEqual(stitch.alternate(for: URL(string: "https://cdn.a/film/7.ts")!), URL(string: "https://cdn.b/film/8.ts")!)
+        let c = try XCTUnwrap(SmartHLS.media(media(film(40, seed: 3), host: "cdn.c")))
+        XCTAssertEqual(SmartStitch().register(from: a, base: nil, to: c, toBase: nil), 0)
+    }
 }

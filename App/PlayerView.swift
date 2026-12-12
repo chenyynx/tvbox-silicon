@@ -258,6 +258,7 @@ struct PlaybackView: View {
             SourceSkipButton(session: session)
             #endif
             SkipNoticeView(session: session)
+            SmartSwitchNoticeView(session: session)
             #endif
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "qaPlaybackProbe") {
@@ -3815,6 +3816,10 @@ extension Store {
         guard let store, let session else { return nil }
         return store.switchToFallbackLine(from: channel, session: session)
     }
+    #if !os(tvOS)
+    // Smart source watches this playback and keeps another source's copy ready (Docs/smart-source.md).
+    SmartPlaybackCenter.shared.attach(store: store, session: session, channel: channel)
+    #endif
     if let context = channel.historyContext, let next = store.nextEpisode(after: channel),
        let catalog = store.catalog(for: channel) {
         session.catalogDanmaku.prefetch(PlaybackHistoryContext(origin: context.origin, site: catalog.client.site,

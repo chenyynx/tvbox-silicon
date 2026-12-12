@@ -114,7 +114,7 @@ public enum SmartPicker {
         }
     }
 
-    static func fits(_ pick: SmartPick, bandwidth: Double?) -> Bool {
+    public static func fits(_ pick: SmartPick, bandwidth: Double?) -> Bool {
         guard let speed = pick.candidate.measuredSpeed ?? bandwidth else { return true }
         guard let bitrate = (pick.variant ?? pick.candidate.best)?.bitrate else { return pick.candidate.score.speed >= 50 }
         return bitrate * headroom <= speed

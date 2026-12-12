@@ -2667,6 +2667,13 @@ struct PlaybackSettingsView: View {
     @StoredSetting(PlaybackSpeed.fineControlKey) private var fineSpeedControl = false
     var body: some View {
         SettingsPage(title: L10n.text("Playback"), symbol: "slider.horizontal.below.rectangle", glassCards: true) {
+            // Smart source (Docs/smart-source.md): its own page, first, as it decides which copy every title plays from.
+            SettingsGroup {
+                NavigationLink { SmartSourceSettingsView() } label: {
+                    FormLabel(symbol: "sparkles", tint: .purple, title: L10n.text("Smart Source")).foregroundStyle(.primary)
+                }
+                .accessibilityIdentifier("settings.smartSourcePage")
+            }
             // Where people look for it first (#1488): the switch, and where each title's times are set.
             SettingsGroup(footer: SettingsNote.introOutro) {
                 Toggle(isOn: $skipsIntros) {

@@ -664,15 +664,24 @@ public actor HLSProxy {
     }
 
     /// A segment, passed on as it comes. Only an image prefix needs the full inspection window.
-    private func relay(_ connection: NWConnection, url: URL, range: String?, head: Bool) async {
+    private func relay(_ connection: NWConnection, url: URL, range: String?, head: Bool, stitched: Bool = false) async {
         // A segment's byte range (`#EXT-X-BYTERANGE`) is asked of the server: not the whole file each time.
         let forwarded = range == nil || range == "0-" ? nil : range.map { "bytes=" + $0 }
+        // Smart source's segment failover (`SmartStitch`): another source's copy of the same segment, once.
+        let alternate = stitched || forwarded != nil ? nil : SmartStitch.shared.alternate(for: url)
         let stream: URLSession.AsyncBytes, response: HTTPURLResponse
         do { (stream, response) = try await open(url, range: forwarded) }
-        catch { fail(connection, url: url, error); return }
+        catch {
+            if let alternate { repaired("stitch", host: url.host(), detail: alternate.host()); return await relay(connection, url: alternate, range: range, head: head, stitched: true) }
+            fail(connection, url: url, error); return
+        }
         let host = url.host()
         guard (200..<300).contains(response.statusCode) else {
             stream.task.cancel()
+            if let alternate {
+                repaired("stitch", host: host, detail: "status=\(response.statusCode)")
+                return await relay(connection, url: alternate, range: range, head: head, stitched: true)
+            }
             stats.failed(host, status: response.statusCode, message: nil)
             send(connection, code: (400..<600).contains(response.statusCode) ? response.statusCode : 502, data: Data()); return
         }

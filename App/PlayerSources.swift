@@ -24,7 +24,8 @@ import TVCore
             let more = SourceTitleMatch.candidates(videos, site: result.site, wanted: wanted)
             guard !more.isEmpty else { return }
             self.found += more
-            self.matches = SourceTitleMatch.ranked(self.found, sourceOrder: self.order)
+            self.matches = SourceTitleMatch.ranked(self.found, sourceOrder: self.order,
+                                                  score: SmartSourceSettings.enabled() ? SmartRanking.score(origin: config.origin) : nil)
         }
         // As Discover's title page: listening sources and sources left out of search aren't asked (#2293, #1552).
         search.search(name, config: config) { [store] candidate in
