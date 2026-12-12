@@ -182,3 +182,25 @@
 - **Test mode** (Settings › Smart Source › Test Mode, off by default): an overlay with the tier playing (and where it came from), the standby and its tier and age, the lock and switches, and buttons that act out a long stall or a failure through the real move.
 - **Title page** (Discover): Play Best, and the qualities the title has across the sources ("4K · 3 个源"); a quality plays its best-scored copy and locks the title to it. "已选：XX 源 · 4K" under them.
 - **Next episode**: near the end of an episode (last 2 minutes or 90%), when the lock is unmet here, this source stalled twice, or the standby is sharper, the standby is checked for the next episode and the next episode moves there as it starts.
+
+## After the second on-device test (round 3)
+
+- **Measured over named.** The picture the player decoded (`presentationSize`, or the remux's own stream size for a
+  drive file or repackaged HLS, `SmartDecodedPicture`) is kept per source + title + line (`SmartMeasuredTiers`, 30 days).
+  It beats the line/group/file name and the playlist everywhere: the playing tier, the lock, ranking, the title page's
+  quality chips. A name stating 4K glued to letters ("VIP4K") now counts, and explicit 4K/2160 beats a generic 高清.
+- **Who may be moved to** (`SmartEligibility`, logged as `rank buckets …`): same Douban id; same name + year; or same
+  name + an episode list that agrees (count within one, or it holds the playing episode's number). Search results carry
+  no episodes, so the best-scored name-only copies (8 per ranking) have their details read first. A later season listed
+  under the show's first year is judged by its episodes. Films with no year stay name-only (remakes).
+- **Episode mapping** (`SourceSwitch.episodeOrCounterpart`): drive files numbered SxxEyy, and a film whose line holds
+  several versions against another copy's single feature.
+- **Probes** log one line per candidate (`probe <key> ok|failed: detail/play/stream: why`), run in waves of 4 (up to 3,
+  until one answers; under a lock, until one in the locked tier answers), retry a busy plugin once, read only a file's
+  first bytes, never drop a playlist because its segment sample was slow, and refuse a web page.
+- **No downgrade, no ping-pong** (`SmartMoveGuard`, `SmartRecentMoves`): a stall never moves to a lower known tier; a
+  copy left by a move isn't moved back to for 10 min; a copy the viewer turned away from (Undo, or going back by hand
+  within 10 min) isn't moved to for 30 min. A failure may still go anywhere that plays.
+- **One decision at a time** (`SmartMoveGate`): stall moves at most every 3 s and never while one is deciding.
+- Test mode's simulate buttons file nothing (only the episode's in-memory policy and the move). The search log splits
+  `skippedCooling` into `health` (two failed answers running) and `search` (three failed searches).
