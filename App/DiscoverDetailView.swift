@@ -1162,12 +1162,22 @@ private struct DiscoverSourceEpisodes<CatalogEpisodes: View>: View {
         Group {
             if let chosen = currentMatch, let config = store.subscription {
                 let number = Self.season(of: chosen)
-                VideoDetailView(video: chosen.video, client: CatalogClient(site: chosen.site, origin: config.origin, jarURL: config.spiderURL),
-                                embed: DetailEmbed(work: item, season: number, seasonControl: seasonControl(number),
-                                                   catalogFallback: { AnyView(catalogEpisodes(number)) },
-                                                   changeSource: { changing = true }, appColorScheme: appColorScheme),
-                                onDetailFailed: { [sources, chosen] in sources.dropFailed(chosen) })
-                    .id(chosen.id)
+                VStack(alignment: .leading, spacing: 12) {
+                    #if !os(tvOS)
+                    // Smart source: the qualities the title has across the sources, and Play Best.
+                    SmartTitleQualityBar(sources: sources, season: number, current: chosen) { match in
+                        sources.choose(match)
+                        selectedSeason = Self.season(of: match)
+                    }
+                    .padding(.horizontal, horizontalInset)
+                    #endif
+                    VideoDetailView(video: chosen.video, client: CatalogClient(site: chosen.site, origin: config.origin, jarURL: config.spiderURL),
+                                    embed: DetailEmbed(work: item, season: number, seasonControl: seasonControl(number),
+                                                       catalogFallback: { AnyView(catalogEpisodes(number)) },
+                                                       changeSource: { changing = true }, appColorScheme: appColorScheme),
+                                    onDetailFailed: { [sources, chosen] in sources.dropFailed(chosen) })
+                        .id(chosen.id)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 12) {

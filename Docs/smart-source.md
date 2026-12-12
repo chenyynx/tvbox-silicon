@@ -168,3 +168,17 @@
 - Phase 4: `SmartStitch` + `HLSProxy.relay` — a failed segment is served from the aligned standby. Active whenever playback goes through the local proxy (always on the Mac; on iPhone/iPad when the proxy is in use).
 - Settings › Playback › Smart Source (`App/SmartSourceSettingsView.swift`); Sources page tag `SmartClassTag`; search and Change Source order by score.
 - Tests: `Tests/TVCoreTests/SmartSourceTests.swift`, `SmartSourceEndToEndTests.swift` with `Tools/smart-source-faults/server.py`; CI `.github/workflows/smart-source.yml`.
+
+## After the first device test (2026-12-13)
+- **Tier without measurements** (`SmartTierGuess`): from the line, episode and title names (4K/2160/UHD/蓝光4K, 1080/FHD/蓝光, 720/HD/超清/高清, 标清) and a master playlist's RESOLUTION; what the player shows (`AVPlayerItem.presentationSize`, read each second) and a probe always win. The source's own record counts only when nothing about the copy says anything. The picture really shown is filed when playback ends.
+- **Quality lock is never silent**: "正在其他源找 4K…", then "已切到 XX 源 · 4K", "当前源已是 4K" or "没有找到 4K 的源" (with the name-only candidates offered as a chooser). A locked tier this copy plainly lacks is looked for as soon as the picture shows.
+- **Every no-op names its reason** (`SmartNoOp`) in the log under "smart": ranking start/end (candidates, automatic, name-only, drives, probed, tiers), standby chosen/none and why, lock requested/result, each move and why it wasn't made.
+- **Background standby search** (`SmartCandidateSearch`, `SmartCandidateSearchPlan`): only after 30 s of stall-free playback (a stall restarts the count), 3 sources at a time (4 when the viewer locks a quality), best-scored first, at most 40 (80), stops at 4 (8) decisive matches or 30 s (40 s); slow plugins aren't waited for. Change Source still searches every source.
+- **Search skips sources whose searches keep failing** (`SmartSearchCooldown`): 3 failed searches in a row hold a source out of search for 30 min, doubling to 6 h, even when its home page answers (which reset `SourceHealth`). A search that answers, or Check Sources started by the viewer, clears it. It stays in every source list.
+- **Position across the move**: taken when the move is decided; a later reading is used only while the picture still plays on (`SmartResumePoint`).
+- **Standby address**: refreshed with the standby every 10 minutes, and fetched again before a move when older than that (`SmartStandbyAge`).
+- **Drives** (Cloud Files, Telegram, Quark, Baidu, AList, Emby…) are never a standby or an automatic move (`SmartDrive`); they stay selectable by hand.
+- **One owner per failure** (`SmartFailureOwner`): the source's own lines first, then smart source; while a smart move loads, a failure waits for it, and a stall-driven move waits while a line switch or an episode is loading.
+- **Test mode** (Settings › Smart Source › Test Mode, off by default): an overlay with the tier playing (and where it came from), the standby and its tier and age, the lock and switches, and buttons that act out a long stall or a failure through the real move.
+- **Title page** (Discover): Play Best, and the qualities the title has across the sources ("4K · 3 个源"); a quality plays its best-scored copy and locks the title to it. "已选：XX 源 · 4K" under them.
+- **Next episode**: near the end of an episode (last 2 minutes or 90%), when the lock is unmet here, this source stalled twice, or the standby is sharper, the standby is checked for the next episode and the next episode moves there as it starts.

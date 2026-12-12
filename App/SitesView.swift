@@ -3254,8 +3254,37 @@ struct VideoDetailView: View {
     }
 
     var body: some View {
-        if let embed { embedded(embed) } else { fullPage }
+        if let embed {
+            #if os(tvOS)
+            embedded(embed)
+            #else
+            // Discover's quality chips and Play Best choose this copy and ask it to play (`SmartDetailIntent`).
+            embedded(embed).task(id: SmartDetailIntent.shared.token) { await smartAutoPlay() }
+            #endif
+        } else { fullPage }
     }
+    #if !os(tvOS)
+    /// Discover's title page asked this copy to play (a quality chip, Play Best): the episode to continue, else the
+    /// line's first, plays once the details are in, as Play would.
+    private func smartAutoPlay() async {
+        let intent = SmartDetailIntent.shared
+        guard intent.wants(siteKey: client.site.key, videoID: video.id) else { return }
+        var waited = 0
+        while detail == nil, waited < 80, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(250))
+            waited += 1
+        }
+        guard let loaded = detail, intent.take(siteKey: client.site.key, videoID: video.id) else { return }
+        let continued: Episode? = watchHistory?.continuation(in: loaded.episodes)
+        let first: Episode? = continued ?? activeEpisodes.first ?? loaded.episodes.first
+        guard let first else {
+            Diagnostics.shared.record(.info, "smart", "detail play: no episode on \(client.site.key)")
+            return
+        }
+        Diagnostics.shared.record(.info, "smart", "detail play \(client.site.key) episode=\(first.name)")
+        startRequest { await play(first) }
+    }
+    #endif
 
     private var fullPage: some View {
         Group {
