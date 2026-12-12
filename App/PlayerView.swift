@@ -3818,7 +3818,7 @@ extension Store {
     }
     #if !os(tvOS)
     // Smart source watches this playback and keeps another source's copy ready (Docs/smart-source.md).
-    SmartPlaybackCenter.shared.attach(store: store, session: session, channel: channel)
+    SmartPlaybackCenter.shared.attach(store: store, session: session, channel: channel, resuming: resuming)
     #endif
     if let context = channel.historyContext, let next = store.nextEpisode(after: channel),
        let catalog = store.catalog(for: channel) {

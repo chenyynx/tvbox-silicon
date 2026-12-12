@@ -3925,3 +3925,5 @@
 "didn't play" = "didn't play";
 "kept stalling" = "kept stalling";
 "was too slow" = "was too slow";
+"Switching to %@…" = "Switching to %@…";
+"Back to %@." = "Back to %@.";

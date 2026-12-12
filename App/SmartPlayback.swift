@@ -18,8 +18,10 @@ import TVCore
 
     private(set) var engine: SmartPlayback?
     var notice: Notice?
-    /// A move is under way: the next channel attached carries on the same episode's state.
-    @ObservationIgnored private(set) var handoff: (root: String, at: Date)?
+    /// A move under way: the copy it goes to carries on the same episode's state, and shows `text` with Undo once it
+    /// plays. Only that copy takes it over (`siteKey`, `videoID`), so an abandoned move never leaks into another play.
+    struct Handoff { let root: String; let siteKey: String; let videoID: String; let text: String; let at: Date }
+    @ObservationIgnored private(set) var handoff: Handoff?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     /// The episode's state by its root (the copy it was first played from): switch count, sources left, the way back.
     @ObservationIgnored var episodes: [String: SmartPlayback.EpisodeState] = [:]
@@ -27,19 +29,24 @@ import TVCore
     @ObservationIgnored var candidates: [String: (at: Date, list: [SourceTitleMatch.Candidate])] = [:]
     static let candidateLifetime: TimeInterval = 30 * 60
 
-    func attach(store: Store, session: PlaybackSession, channel: Channel) {
+    /// `resuming`: the player view came back to a playback that went on (Picture in Picture); anything else is a new
+    /// play, even of the same channel (reopened, Try Again).
+    func attach(store: Store, session: PlaybackSession, channel: Channel, resuming: Bool = false) {
         #if canImport(Network)
         SmartNetworkWatch.shared.start()
         #endif
-        // The same channel again (back from Picture in Picture, a relink): the engine goes on.
-        if let engine, engine.channel == channel { engine.resume(session: session); return }
+        if resuming, let engine, engine.channel == channel { engine.resume(session: session); return }
         engine?.detach()
+        engine = nil
         guard SmartSourceSettings.enabled(), let context = channel.historyContext, store.catalog(for: channel) != nil else {
-            engine = nil; handoff = nil; return
+            handoff = nil; clearNotice(); return
         }
         let root: String
-        if let handoff, Date().timeIntervalSince(handoff.at) < 120 {
+        var landed: String?
+        if let handoff, Date().timeIntervalSince(handoff.at) < 120,
+           handoff.siteKey == context.sourceKey, handoff.videoID == context.videoID {
             root = handoff.root
+            landed = handoff.text
         } else {
             root = context.id + "#" + context.episodeID
             // Played anew by the viewer: the episode's switches start over.
@@ -50,13 +57,20 @@ import TVCore
         let next = SmartPlayback(store: store, session: session, channel: channel, root: root)
         engine = next
         next.start()
+        // The move landed: what happened, now with Undo. Anything else showing belonged to the last play.
+        if let landed { show(landed, undo: true) } else { clearNotice() }
     }
+
+    func clearNotice() { noticeTask?.cancel(); notice = nil }
 
     /// The player stopped its item: nothing runs for it until it plays again.
     func suspend() { engine?.suspend() }
 
-    func beginHandoff(root: String) { handoff = (root, Date()) }
-    func cancelHandoff() { handoff = nil }
+    func beginHandoff(root: String, to target: SourceTitleMatch.Candidate, text: String) {
+        handoff = Handoff(root: root, siteKey: target.site.key, videoID: target.video.id, text: text, at: Date())
+    }
+    /// The move failed: nothing waits for it, and its notice goes.
+    func cancelHandoff() { handoff = nil; clearNotice() }
 
     func show(_ text: String, undo: Bool) {
         notice = Notice(text: text, canUndo: undo)
@@ -75,7 +89,7 @@ import TVCore
     static func titleKey(_ channel: Channel) -> String? {
         guard let name = channel.historyContext?.videoName else { return nil }
         let key = SmartTitleMatch.normalize(name)
-        return "title:" + (key.isEmpty ? name : key) + "#" + String(SmartTitleMatch.season(in: name) ?? 0)
+        return "title:" + (key.isEmpty ? name : key) + "#" + String(SmartTitleMatch.season(in: name) ?? 1)
     }
 }
 
@@ -130,21 +144,31 @@ import TVCore
     }
     var lock: QualityChoice { SmartPlaybackCenter.titleKey(channel).map { SmartQualityLock.choice(for: $0) } ?? .automatic }
     /// Whether the session still plays this engine's channel.
-    private var isCurrent: Bool { !suspended && session?.playingChannel == channel }
+    /// The store's playing channel, not the session's: the session clears it while it loads (`open`) and renews its
+    /// link, which is exactly when a failure needs the engine.
+    private var isCurrent: Bool { !suspended && center.engine === self && store.playing == channel }
+    /// Quality tiers already filed for this play: each is reported once.
+    private var reportedTiers: Set<SmartQuality.Tier> = []
+    /// The sharpest picture the player has shown on this copy.
+    private var shownTier: SmartQuality.Tier = .unknown
 
     func start() {
         var episode = state
         episode.policy.started(at: Date())
         state = episode
+        applyLock(lock)
         // The playing copy's playlist: its real picture, its ads, and its segments for an exact resume elsewhere.
         // Its playlist only: no segment is downloaded, so a one-time address isn't used up.
         let url = channel.url, headers = channel.headers, key = sourceKey
+        // A plain file or the local proxy's address has no playlist to read, and reading it would race the player.
+        let file = ["mp4", "mkv", "mov", "avi", "flv", "ts", "webm", "m4v", "rmvb", "wmv"].contains(url.pathExtension.lowercased())
+        guard !file, !["127.0.0.1", "localhost", "::1"].contains(url.host() ?? "") else { return }
         Task { [weak self] in
             guard let result = await SmartProbe.shared.probe(url, headers: headers, measureSpeed: false) else { return }
             guard let self, self.isCurrent else { return }
             self.currentProbe = result
             if let key {
-                if let best = result.best { SmartSourceStore.shared.measured(key: key, quality: best) }
+                if let best = result.best { self.report(best, key: key) }
                 if result.media != nil { SmartSourceStore.shared.playlist(key: key, adBreaks: result.adBreaks) }
             }
             self.applyLock(self.lock)
@@ -165,6 +189,11 @@ import TVCore
     }
 
     func detach() { suspend(); SmartStitch.shared.clear() }
+
+    private func report(_ quality: SmartQuality, key: String) {
+        guard reportedTiers.insert(quality.tier).inserted else { return }
+        SmartSourceStore.shared.measured(key: key, quality: quality)
+    }
 
     private func flush() {
         guard let sourceKey, pendingSeconds > 0 || !pendingRatios.isEmpty else { return }
@@ -215,8 +244,9 @@ import TVCore
         }
         if let size = presentation, size.height > 0, playing {
             let tier = SmartQuality.Tier(width: Int(size.width), height: Int(size.height))
+            if tier > shownTier { shownTier = tier }
             if tier != .unknown, tier > (currentProbe?.best?.tier ?? .unknown) {
-                SmartSourceStore.shared.measured(key: sourceKey, quality: SmartQuality(tier: tier, bitrate: required.map { $0 * 8 }))
+                report(SmartQuality(tier: tier, bitrate: required.map { $0 * 8 }), key: sourceKey)
             }
         }
         var episode = state
@@ -233,6 +263,11 @@ import TVCore
         if decision == .stay, started {
             decision = episode.policy.tick(at: now, throughput: measuring ? received.map { $0 * 8 } : nil,
                                            bitrate: measuring ? required.map { $0 * 8 } : nil)
+        }
+        // Switching off: stalls are still filed, but nothing is spent on a move that won't happen.
+        if !SmartSourceSettings.autoSwitch() {
+            if case .switchNow = decision { episode.policy.notSwitched(at: now) }
+            decision = .stay
         }
         state = episode
         switch decision {
@@ -256,13 +291,9 @@ import TVCore
         Task { [weak self, weak session] in
             guard let self else { session?.lineSwitchFailed(L10n.text("No other source has this title.")); return }
             if self.standby == nil { await self.rank() }
-            guard let standby = self.standby else {
-                session?.lineSwitchFailed(L10n.text("No other source has this title."))
-                return
-            }
-            if !self.switchTo(standby, reason: L10n.text("didn't play")) {
-                session?.lineSwitchFailed(L10n.text("No other source has this title."))
-            }
+            if let standby = self.standby, self.switchTo(standby, reason: L10n.text("didn't play")) { return }
+            self.notSwitched()
+            session?.lineSwitchFailed(L10n.text("No other source has this title."))
         }
         return L10n.text("another source")
     }
@@ -282,13 +313,15 @@ import TVCore
 
     private func gatherAndRank() async {
         guard let context = channel.historyContext, let config = store.subscription, let catalog = store.catalog(for: channel),
-              let titleKey = SmartPlaybackCenter.titleKey(channel) else { return }
+              let title = SmartPlaybackCenter.titleKey(channel) else { return }
+        // By the work, not only its name: a remake or a same-named title is another entry.
+        let titleKey = title + "#" + (catalog.video.doubanID?.smartNonEmpty ?? context.year ?? "")
         var list: [SourceTitleMatch.Candidate]
         if let cached = center.candidates[titleKey], Date().timeIntervalSince(cached.at) < SmartPlaybackCenter.candidateLifetime {
             list = cached.list
         } else {
             let sources = PlayerSources()
-            sources.start(store, name: context.videoName, year: context.year, playing: context.sourceKey)
+            sources.start(store, name: context.videoName, year: context.year, playing: "")
             let deadline = Date().addingTimeInterval(25)
             while !sources.finished, Date() < deadline, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
@@ -310,6 +343,8 @@ import TVCore
         func level(_ c: SourceTitleMatch.Candidate) -> SmartMatchLevel {
             if let mine = catalog.video.doubanID?.smartNonEmpty, let theirs = c.video.doubanID?.smartNonEmpty { return mine == theirs ? .identity : .none }
             guard c.laterSeason == nil || c.laterSeason == SmartTitleMatch.season(in: catalog.video.name) else { return .none }
+            // "X" is season 1: playing "X 第二季" never takes it, whatever the search wanted.
+            guard (SmartTitleMatch.season(in: c.video.name) ?? 1) == (SmartTitleMatch.season(in: catalog.video.name) ?? 1) else { return .none }
             switch c.year {
             case .same: return .nameYear
             case .unknown:
@@ -332,6 +367,8 @@ import TVCore
         var probes: [String: SmartProbe.Result] = [:]
         var headers: [String: [String: String]] = [:]
         var answered = Set<String>()
+        // On cellular the playlists are read, but no segment is downloaded to time a source.
+        let measure = SmartSourceStore.shared.network != .cellular
         await withTaskGroup(of: (String, SmartProbe.Result?, [String: String]).self) { group in
             for (c, _) in top {
                 let client = CatalogClient(site: c.site, origin: origin, jarURL: config.spiderURL).applying(config)
@@ -341,7 +378,7 @@ import TVCore
                         if video.episodes.isEmpty { video = try await client.detail(c.video.id) }
                         guard let episode = SourceSwitch.episode(for: currentEpisode, among: playingEpisodes, in: video.episodes) else { return (c.id, nil, [:]) }
                         let played = try await client.playback(episode)
-                        return (c.id, await SmartProbe.shared.probe(played.url, headers: played.headers), played.headers)
+                        return (c.id, await SmartProbe.shared.probe(played.url, headers: played.headers, measureSpeed: measure), played.headers)
                     } catch { return (c.id, nil, [:]) }
                 }
             }
@@ -358,7 +395,7 @@ import TVCore
                 item.measuredSpeed = probe.speed
                 let key = SmartSourceStore.key(c.site, origin: origin)
                 SmartSourceStore.shared.probed(key: key)
-                if let best = probe.best { SmartSourceStore.shared.measured(key: key, quality: best) }
+                if let best = probe.best, measure { SmartSourceStore.shared.measured(key: key, quality: best) }
             } else if top.contains(where: { $0.0.id == c.id }) {
                 // Asked and nothing came: not a standby now.
                 item.unavailable = true
@@ -367,12 +404,16 @@ import TVCore
         }
         let result = SmartPicker.rank(smart, mode: SmartSourceSettings.mode(), choice: lock, bandwidth: lastSpeed)
         // Only a probed copy stands by: one that answered nothing yet may not play either.
+        guard !Task.isCancelled, isCurrent else { return }
         guard let pick = result.ranked.first(where: { answered.contains($0.candidate.id) }),
-              let candidate = scored.first(where: { $0.0.id == pick.candidate.id })?.0 else { standby = nil; return }
+              let candidate = scored.first(where: { $0.0.id == pick.candidate.id })?.0 else {
+            standby = nil; SmartStitch.shared.clear(); return
+        }
         let probe = probes[candidate.id]
         standby = Standby(candidate: candidate, pick: pick, probe: probe, at: Date())
         // Phase 4: the same encode lets the local proxy fill a failed segment from the standby (`SmartStitch`). Only a
         // single-rendition stream is paired: a master's other variants are other segments.
+        SmartStitch.shared.clear()
         if let mine = currentProbe, mine.variants.count <= 1, let theirs = probe, theirs.variants.count <= 1,
            let from = mine.raw, let to = theirs.raw {
             let sent = headers[candidate.id] ?? [:]
@@ -380,6 +421,8 @@ import TVCore
             let paired = await Task.detached(priority: .utility) {
                 SmartStitch.shared.register(from: from, base: base, to: to, toBase: toBase, headers: sent)
             }.value
+            // A move or a stop while pairing: what was paired belongs to nothing now.
+            guard !Task.isCancelled, isCurrent else { SmartStitch.shared.clear(); return }
             if paired > 0 { Diagnostics.shared.record(.info, "smart", "stitch paired=\(paired) with \(candidate.site.key)") }
         }
     }
@@ -389,7 +432,8 @@ import TVCore
     private func considerUpgrade() {
         guard let standby, isCurrent, SmartSourceSettings.autoSwitch(), !state.upgraded else { return }
         let mine = currentProbe?.variants ?? []
-        let playingTier = mine.first?.tier ?? currentProbe?.best?.tier ?? .unknown
+        // A master's first variant, else the picture the player shows (most sources have one rendition).
+        let playingTier = max(mine.first?.tier ?? currentProbe?.best?.tier ?? .unknown, shownTier)
         let theirs = (standby.pick.variant ?? standby.pick.candidate.best)?.tier ?? .unknown
         let wantsLock = lock.tier.map { tier in !mine.contains { $0.tier == tier } && theirs == tier } ?? false
         let sharper = SmartSourceSettings.upgrades() && theirs > playingTier && playingTier != .unknown && SmartPicker.fits(standby.pick, bandwidth: lastSpeed)
@@ -402,18 +446,24 @@ import TVCore
 
     // MARK: Moving
 
+    private func notSwitched() {
+        var episode = state
+        episode.policy.notSwitched(at: Date())
+        state = episode
+    }
+
     private func move(for reason: SmartSwitchPolicy.Reason) {
-        guard SmartSourceSettings.autoSwitch(), session?.showsPicture == true || reason == .failed else { return }
+        guard SmartSourceSettings.autoSwitch(), session?.showsPicture == true || reason == .failed else { notSwitched(); return }
         Task { [weak self] in
             guard let self else { return }
             if self.standby == nil { await self.rank() }
-            guard let standby = self.standby, self.isCurrent else { return }
+            guard let standby = self.standby, self.isCurrent else { self.notSwitched(); return }
             let why = switch reason {
             case .failed: L10n.text("didn't play")
             case .stalls, .longStall: L10n.text("kept stalling")
             case .slowDownload: L10n.text("was too slow")
             }
-            _ = self.switchTo(standby, reason: why)
+            if !self.switchTo(standby, reason: why) { self.notSwitched() }
         }
     }
 
@@ -426,11 +476,12 @@ import TVCore
         // The player's timeline is the playlist as served when its length matches that, else the one with ads cut.
         let mine: SmartHLS.Media? = {
             guard let probe = currentProbe else { return nil }
-            if let raw = probe.raw, duration > 0, abs(raw.total - duration) < 2 { return raw }
+            // Ad-cut first: with no ads the two are the same, and the standby's ad-cut one is what it will play.
             if let content = probe.media, duration > 0, abs(content.total - duration) < 2 { return content }
+            if let raw = probe.raw, duration > 0, abs(raw.total - duration) < 2 { return raw }
             return nil
         }()
-        let usesRaw = mine != nil && mine == currentProbe?.raw
+        let usesRaw = mine != nil && mine != currentProbe?.media && mine == currentProbe?.raw
         let theirs = usesRaw ? standby.probe?.raw : standby.probe?.media
         let alignment: SegmentAlignment.Match = {
             guard let mine, let theirs else { return .none }
@@ -458,13 +509,15 @@ import TVCore
         if estimated { text += " " + L10n.text("The other copy differs a little: started near the same moment.") }
         Diagnostics.shared.record(.info, "smart", "switch \(catalog.client.site.key) -> \(standby.candidate.site.key) at=\(Int(position)) mapped=\(mapped.map { Int($0) } ?? -1) exact=\(alignment != .none)")
         flush()
-        center.beginHandoff(root: root)
+        center.beginHandoff(root: root, to: standby.candidate, text: text)
         self.standby = nil
+        SmartStitch.shared.clear()
         store.switchSource(to: standby.candidate, from: channel, position: mapped, failed: { [weak session = self.session] message in
             SmartPlaybackCenter.shared.cancelHandoff()
             session?.lineSwitchFailed(message)
         })
-        center.show(text, undo: true)
+        // Undo comes with the notice again once the other copy plays (`attach`).
+        center.show(L10n.text("Switching to %@…", name), undo: false)
         return true
     }
 
@@ -478,8 +531,8 @@ import TVCore
         // The viewer chose this copy: no upgrade away from it again this episode.
         episode.upgraded = true
         state = episode
-        center.notice = nil
-        center.beginHandoff(root: root)
+        center.clearNotice()
+        center.beginHandoff(root: root, to: previous, text: L10n.text("Back to %@.", previous.site.name))
         store.switchSource(to: previous, from: channel, position: session.position > 1 ? session.position : nil, failed: { _ in
             SmartPlaybackCenter.shared.cancelHandoff()
         })

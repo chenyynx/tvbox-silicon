@@ -347,6 +347,24 @@ final class SmartSourceTests: XCTestCase {
         XCTAssertEqual(p.switches, 0)
     }
 
+    /// A decision that moved nothing gives its switch back and watches the source again from then.
+    func testSwitchPolicyNotSwitched() {
+        var p = SmartSwitchPolicy()
+        p.started(at: now)
+        for i in 0..<5 {
+            XCTAssertEqual(p.failed(), .switchNow(.failed), "attempt \(i)")
+            p.notSwitched(at: now.addingTimeInterval(Double(i)))
+        }
+        XCTAssertEqual(p.switches, 0)
+        // Watched again: a standby is prepared once it has played steadily.
+        XCTAssertEqual(p.tick(at: now.addingTimeInterval(40), throughput: nil, bitrate: nil), .prepareStandby)
+        // Zero buffer is a stall like any other: two in the window move.
+        XCTAssertEqual(p.stallBegan(at: now.addingTimeInterval(50)), .stay)
+        p.stallEnded(at: now.addingTimeInterval(51))
+        XCTAssertEqual(p.stallBegan(at: now.addingTimeInterval(60)), .switchNow(.stalls))
+        XCTAssertEqual(p.switches, 1)
+    }
+
     func testPredictiveAndStandby() {
         var p = SmartSwitchPolicy()
         p.started(at: now)

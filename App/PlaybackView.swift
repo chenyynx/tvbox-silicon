@@ -678,6 +678,8 @@ import CoreAudio
     private var playing: Channel?
     /// The channel this session plays, for smart source (`SmartPlayback`).
     var playingChannel: Channel? { playing }
+    /// Smart source's quality lock, applied to every item made for this playback.
+    @ObservationIgnored private(set) var smartMaxHeight: Int?
     /// What plays now, its live room or plugin address already resolved: what a TV is sent (#749).
     var castChannel: Channel? { playing }
     /// The episode plays from a download on this device, which no server or connection holds up.
@@ -1634,6 +1636,8 @@ import CoreAudio
     /// Smart source's quality lock (`SmartQualityLock`): at most this many lines of picture from an HLS stream's variants;
     /// nil lets AVPlayer choose any.
     func capPicture(height: Int?) {
+        // Kept for the items this session makes next (a reopen, a renewed link), not only the one playing.
+        smartMaxHeight = height
         let size = height.map { CGSize(width: Double($0) * 16 / 9, height: Double($0)) } ?? .zero
         item?.preferredMaximumResolution = size
         Diagnostics.shared.record(.info, "player", "smart cap height=\(height ?? 0)")
@@ -2185,6 +2189,8 @@ import CoreAudio
         // The queue has already moved on to this episode by itself; never swallow an explicit restart after an error.
         if let advanced, advanced == channel, error == nil { self.advanced = nil; return }
         startsFromLivePlaylist = livePlaylist && channel.replay == nil
+        // A new playback: smart source sets its quality lock again when it attaches (`SmartPlayback`).
+        smartMaxHeight = nil
         lines = channel.alternates.isEmpty ? [] : channel.lines
         line = 0; triedLines = [0]; slowLines = []
         open(channel)
@@ -2240,7 +2246,7 @@ import CoreAudio
     private func open(_ channel: Channel) {
         replayReopenPaused = false
         savedDownload = channel.url.scheme == DownloadLibrary.scheme
-        stop(); error = nil; errorDetails = nil; errorSymbol = "play.slash.fill"; loading = true; showsPicture = false; pictureReadiness.reset(); openedAt = .now; sourceDanmaku = []; qualities = []; quality = nil; switchNotice = nil
+        halt(); error = nil; errorDetails = nil; errorSymbol = "play.slash.fill"; loading = true; showsPicture = false; pictureReadiness.reset(); openedAt = .now; sourceDanmaku = []; qualities = []; quality = nil; switchNotice = nil
         let live = channel.replay == nil && (startsFromLivePlaylist || LiveCatalog.isRoom(channel.url) || channel.group == L10n.text("Bilibili Live"))
         begin(channel, live: live)
         isLive = live
@@ -2553,6 +2559,7 @@ import CoreAudio
         }
         if url.scheme == CENCStreams.scheme { item.preferredForwardBufferDuration = CENCStreams.forwardBufferDuration }
         item.textStyleRules = Self.subtitleRules()
+        if let height = smartMaxHeight { item.preferredMaximumResolution = CGSize(width: Double(height) * 16 / 9, height: Double(height)) }
         subtitles.attach(item)
         #if DEBUG
         // `-qaSubtitle <n>` turns on the item's nth subtitle track, for screenshots of how subtitles look.
@@ -3433,6 +3440,13 @@ import CoreAudio
         #if !os(tvOS)
         SmartPlaybackCenter.shared.suspend()
         #endif
+        smartMaxHeight = nil
+        halt()
+    }
+
+    /// Stops the item without ending the playback for smart source: `open` reloads the same episode (a renewed link,
+    /// drop recovery, a line switch), so its engine and quality lock carry on.
+    private func halt() {
         replaySeek?.cancel(); replaySeek = nil
         replaySeekTarget = nil; replaySeekID = nil
         replayOffset = 0

@@ -1105,7 +1105,7 @@ private struct DiscoverSeasonPicker: View {
             pending -= 1
             if !more.isEmpty {
                 found += more
-                matches = SourceTitleMatch.ranked(found, sourceOrder: order, score: smartOrigin.map(SmartRanking.score(origin:)))
+                matches = SourceTitleMatch.ranked(found, sourceOrder: order, score: smartOrigin.map { origin in SmartRanking.score(origin: origin) })
             }
             settle()
         }

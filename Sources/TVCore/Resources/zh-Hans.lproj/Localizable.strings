@@ -3925,3 +3925,5 @@
 "didn't play" = "无法播放";
 "kept stalling" = "持续卡顿";
 "was too slow" = "速度太慢";
+"Switching to %@…" = "正在切换到 %@…";
+"Back to %@." = "已切回 %@。";

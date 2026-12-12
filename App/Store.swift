@@ -1594,6 +1594,10 @@ import TVCore
     func scheduleSmartCheckup() {
         let days = SmartSourceSettings.checkupDays()
         guard SmartSourceSettings.enabled(), days > 0, !smartCheckupScheduled else { return }
+        #if canImport(Network)
+        // The checkup waits out cellular, so the connection has to be known before anything plays.
+        SmartNetworkWatch.shared.start()
+        #endif
         let key = "smartSource.lastCheckup"
         let last = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
         guard Date().timeIntervalSince(last) >= Double(days) * 86400 else { return }

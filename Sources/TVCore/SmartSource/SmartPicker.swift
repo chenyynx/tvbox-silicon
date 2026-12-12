@@ -190,6 +190,10 @@ public struct SmartSwitchPolicy: Sendable {
 
     /// The user undid an automatic switch: it doesn't count.
     public mutating func undone() { switches = max(0, switches - 1) }
+
+    /// A `.switchNow` that moved nothing (switching off, no standby, another move under way): it doesn't count, and
+    /// this source is watched again from now.
+    public mutating func notSwitched(at now: Date) { switches = max(0, switches - 1); started(at: now) }
 }
 
 /// Where to start the other source so the episode carries on (Docs/smart-source.md).
