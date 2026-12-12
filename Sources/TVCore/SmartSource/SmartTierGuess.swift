@@ -1,0 +1,119 @@
+import Foundation
+
+/// The picture tier of a copy when nothing has been measured yet: read from what its line, episode and title are named
+/// ("4K", "蓝光", "1080P", "超清") and from a master playlist's RESOLUTION. A measurement (a probe of this copy, or the
+/// picture the player showed) always wins over a guess (Docs/smart-source.md, "tier without data").
+public enum SmartTierGuess {
+    /// Where a tier came from, strongest first.
+    public enum Basis: Int, Comparable, Sendable {
+        case none = 0, sourceRecord = 1, name = 2, playlist = 3, measured = 4
+        public static func < (lhs: Basis, rhs: Basis) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
+    public struct Guess: Equatable, Sendable {
+        public var tier: SmartQuality.Tier
+        public var basis: Basis
+        public init(tier: SmartQuality.Tier, basis: Basis) { self.tier = tier; self.basis = basis }
+        public static let unknown = Guess(tier: .unknown, basis: .none)
+    }
+
+    // Order matters: the sharpest word in a name wins ("蓝光4K" is 4K, "4K 1080P可选" is 4K).
+    private static let patterns: [(tier: SmartQuality.Tier, regex: NSRegularExpression)] = [
+        (.uhd4k, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(4k|2160[pi]?|uhd|超高清)(?![0-9a-z集话話回期])|蓝光\s*4k|藍光\s*4k|原盘4k"#)),
+        (.qhd2k, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(2k|1440[pi]?|qhd)(?![0-9a-z集话話回期])"#)),
+        (.fhd1080, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(1080[pi]?|fhd|bluray|blu-ray|bdrip)(?![0-9a-z集话話回期])|蓝光|藍光|原盘|原盤|全高清"#)),
+        (.hd720, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(720[pi]?|hd)(?![0-9a-z集话話回期])|超清|高清"#)),
+        (.sd, try! NSRegularExpression(pattern: #"(?i)(?<![0-9a-z])(480[pi]?|360[pi]?|540[pi]?|sd)(?![0-9a-z集话話回期])|标清|標清|流畅|流暢"#)),
+    ]
+
+    /// The tier one name states; `.unknown` when it states none.
+    public static func tier(inName name: String) -> SmartQuality.Tier {
+        let range = NSRange(name.startIndex..., in: name)
+        for entry in patterns where entry.regex.firstMatch(in: name, range: range) != nil { return entry.tier }
+        return .unknown
+    }
+
+    /// The sharpest tier any of the names state.
+    public static func tier(inNames names: [String]) -> SmartQuality.Tier {
+        var best = SmartQuality.Tier.unknown
+        for name in names {
+            let tier = tier(inName: name)
+            if tier > best { best = tier }
+            if best == .uhd4k { break }
+        }
+        return best
+    }
+
+    /// The sharpest variant a master playlist states a RESOLUTION for; `.unknown` for a media playlist or none stated.
+    public static func tier(inPlaylist text: String) -> SmartQuality.Tier {
+        guard SmartHLS.isMaster(text) else { return .unknown }
+        var best = SmartQuality.Tier.unknown
+        for variant in SmartHLS.variants(text) {
+            let tier = SmartQuality.Tier(width: variant.width, height: variant.height)
+            if tier > best { best = tier }
+        }
+        return best
+    }
+
+    /// The tier to go by: `measured` (this copy probed or shown) over a master playlist's RESOLUTION over the names,
+    /// and the source's own record (what it served other titles in) only when nothing about this copy says anything.
+    public static func resolve(measured: SmartQuality.Tier? = nil, playlist: String? = nil, names: [String] = [],
+                               sourceRecord: SmartQuality.Tier? = nil) -> Guess {
+        if let measured, measured != .unknown { return Guess(tier: measured, basis: .measured) }
+        if let playlist {
+            let tier = tier(inPlaylist: playlist)
+            if tier != .unknown { return Guess(tier: tier, basis: .playlist) }
+        }
+        let named = tier(inNames: names)
+        if named != .unknown { return Guess(tier: named, basis: .name) }
+        if let sourceRecord, sourceRecord != .unknown { return Guess(tier: sourceRecord, basis: .sourceRecord) }
+        return .unknown
+    }
+}
+
+/// The qualities a title really has across its sources, for the title page's quality chips ("4K · 3 个源").
+public enum SmartQualityOptions {
+    public struct Entry: Equatable, Sendable {
+        public var id: String
+        public var tier: SmartQuality.Tier
+        public var score: Double
+        public init(id: String, tier: SmartQuality.Tier, score: Double) { self.id = id; self.tier = tier; self.score = score }
+    }
+
+    public struct Option: Equatable, Sendable, Identifiable {
+        public var tier: SmartQuality.Tier
+        /// Sources holding the tier.
+        public var count: Int
+        /// The best-scored of them, which a tap plays.
+        public var best: String
+        public var id: Int { tier.rawValue }
+    }
+
+    /// One option per known tier, sharpest first; sources of unknown tier are left out. Ties in score keep the order
+    /// given (the caller's ranking).
+    public static func group(_ entries: [Entry]) -> [Option] {
+        var options: [SmartQuality.Tier: Option] = [:]
+        var bestScore: [SmartQuality.Tier: Double] = [:]
+        for entry in entries where entry.tier != .unknown {
+            if var option = options[entry.tier] {
+                option.count += 1
+                if entry.score > (bestScore[entry.tier] ?? -1) { option.best = entry.id; bestScore[entry.tier] = entry.score }
+                options[entry.tier] = option
+            } else {
+                options[entry.tier] = Option(tier: entry.tier, count: 1, best: entry.id)
+                bestScore[entry.tier] = entry.score
+            }
+        }
+        return options.values.sorted { $0.tier > $1.tier }
+    }
+
+    /// The quality choice a tier locks to; 2K and SD have no lock of their own and map to none.
+    public static func choice(for tier: SmartQuality.Tier) -> QualityChoice? {
+        switch tier {
+        case .uhd4k: QualityChoice.uhd4k
+        case .fhd1080: QualityChoice.fhd1080
+        case .hd720: QualityChoice.hd720
+        default: nil
+        }
+    }
+}

@@ -61,6 +61,10 @@ public struct SmartSourceRecord: Codable, Equatable, Sendable {
     public var transcoded = false
     /// When a checkup or a background probe last asked it.
     public var lastProbe: Date?
+    /// Searches that failed in a row, and when the last did (`SmartSearchCooldown`). Optional so records saved before
+    /// these existed still decode.
+    public var searchFailStreak: Int?
+    public var lastSearchFailure: Date?
 
     public init() {}
 

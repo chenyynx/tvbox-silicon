@@ -69,7 +69,25 @@ import Network
                 }
             }
             record.outcome(!failed, at: now)
+            if kind == .search { SmartSearchCooldown.recordSearch(&record, failed: failed, at: now) }
         }
+    }
+
+    /// Whether search leaves this source out for now: its searches failed `SmartSearchCooldown.threshold` times in a
+    /// row lately. It stays in the source lists and opens as usual; a retry of the paused sources still asks it.
+    public func searchCoolingDown(_ key: String, now: Date = Date()) -> Bool {
+        records[key].map { SmartSearchCooldown.coolingDown($0, now: now) } ?? false
+    }
+
+    /// Check Sources started by the viewer: every source held back for failed searches is asked again.
+    public func clearSearchCooldowns() {
+        for (key, record) in records where record.searchFailStreak != nil {
+            var cleared = record
+            SmartSearchCooldown.clear(&cleared)
+            records[key] = cleared
+            changed.insert(key)
+        }
+        scheduleSave()
     }
 
     /// A line asked to play: `seconds` from asking to the first picture, or a failure.

@@ -320,8 +320,11 @@ import Observation
         clearPages()
         let eligible = Self.eligible(config.sites, jarURL: config.spiderURL, excluding: hidden)
         let now = Date()
-        paused = eligible.filter { SourceHealth.shared.paused($0, origin: config.origin, now: now) }
+        paused = eligible.filter { Self.held($0, origin: config.origin, now: now) }
         let held = Set(paused.map(\.id))
+        if !paused.isEmpty {
+            Diagnostics.shared.record(.info, "search", "held back paused=\(paused.count) of \(eligible.count)")
+        }
         var sites = eligible.filter { !held.contains($0.id) }
         let preferred = Self.carriedChoice()
         selectedSource = sites.contains { $0.id == preferred } ? preferred : nil; scrollID = nil
@@ -421,8 +424,16 @@ import Observation
     /// after the others (and are listed after them unless the viewer's own order is on).
     private func failing(_ config: Subscription) -> @Sendable (Site) -> Bool {
         let now = Date()
-        let down = Set(config.sites.filter { SourceHealth.shared.paused($0, origin: config.origin, now: now) }.map(\.id))
+        let down = Set(config.sites.filter { Self.held($0, origin: config.origin, now: now) }.map(\.id))
         return { down.contains($0.id) }
+    }
+
+    /// A source search leaves out for now: in a `SourceHealth` cooldown, or (smart source) its searches failed several
+    /// times in a row lately though other requests answer (`SmartSearchCooldown`). Only search: it stays listed.
+    private static func held(_ site: Site, origin: URL, now: Date) -> Bool {
+        if SourceHealth.shared.paused(site, origin: origin, now: now) { return true }
+        guard SmartSourceSettings.enabled() else { return false }
+        return SmartSourceStore.shared.searchCoolingDown(SmartSourceStore.key(site, origin: origin), now: now)
     }
 
     private func rebuildPayloadBudget() {
