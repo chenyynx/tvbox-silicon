@@ -40,6 +40,28 @@ final class SmartSourceEndToEndTests: XCTestCase {
         XCTAssertEqual(found["other720"]?.best?.tier, .hd720)
     }
 
+    func testProbeKeepsThePlaylistWhenTheSegmentIsSlow() async throws {
+        let started = Date()
+        let out = await SmartProbe().outcome(url("slowseg1080"), timeout: 3)
+        let result = try XCTUnwrap(out.result, "failure: \(String(describing: out.failure))")
+        XCTAssertEqual(result.best?.tier, .fhd1080, "the playlist read counts")
+        XCTAssertNil(result.speed, "a segment that didn't come in time leaves only the speed unknown")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 6)
+    }
+
+    func testProbeTellsAPageADeadLineAndAFile() async throws {
+        let page = await SmartProbe().outcome(url("page"))
+        XCTAssertNil(page.result)
+        XCTAssertEqual(page.failure, .notMedia)
+        let dead = await SmartProbe().outcome(url("dead"))
+        XCTAssertEqual(dead.failure, .http(503))
+        let started = Date()
+        let file = await SmartProbe().outcome(server.appending(path: "bigfile/movie"), timeout: 4)
+        let result = try XCTUnwrap(file.result, "failure: \(String(describing: file.failure))")
+        XCTAssertTrue(result.variants.isEmpty)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5, "only the first bytes of a file are read")
+    }
+
     func candidate(_ name: String, _ result: SmartProbe.Result?, score: Double = 70) -> SmartCandidate {
         SmartCandidate(id: name, match: .identity,
                        score: SmartScore(total: score, quality: result?.best?.points ?? 20, speed: 70, start: 70, stability: 70, littleData: true),

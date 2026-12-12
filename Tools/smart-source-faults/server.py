@@ -12,6 +12,9 @@ Sources:
   intro1080  1080P, the same encode as ads1080 with a 12.5 s intro card in front
   other720   720P, a different encode (other segment durations)
   flaky1080  1080P, segment 30 onward answers 404 (a line dying mid-episode)
+  slowseg1080 1080P, playlists fast but every segment waits 9 s before answering (a proxy that is slow to start)
+  page       answers its master address with an HTML player page (a line that needs sniffing)
+  bigfile    /bigfile/movie: a 40 MB file with no extension, throttled to 2 MB/s, honouring Range
 Only the standard library; run with `python3 server.py --port 8931`.
 """
 import argparse, random, re, time
@@ -31,6 +34,9 @@ VARIANTS = {
     "intro1080": [("1080", 1920, 1080, 5_000_000, "SDR", "avc1.640028")],
     "other720": [("720", 1280, 720, 2_500_000, "SDR", "avc1.64001f")],
     "flaky1080": [("1080", 1920, 1080, 5_000_000, "SDR", "avc1.640028")],
+    "slowseg1080": [("1080", 1920, 1080, 5_000_000, "SDR", "avc1.640028")],
+    "page": [("1080", 1920, 1080, 5_000_000, "SDR", "avc1.640028")],
+    "bigfile": [],
 }
 THROTTLE = {"slow4k": 3_000_000 / 8}  # bytes per second
 # Keep segments small: tests time the transfer of the probe's sample, not whole segments.
@@ -88,6 +94,16 @@ class Handler(BaseHTTPRequestHandler):
         source, rest = m.groups()
         if source == "dead":
             return self.send(503, b"down", "text/plain")
+        if source == "page":
+            return self.send(200, b"<!DOCTYPE html><html><body><video></video></body></html>", "text/html")
+        if source == "bigfile":
+            data = b"\x00" * 40_000_000
+            rng = self.headers.get("Range")
+            r = re.match(r"bytes=(\d+)-(\d*)", rng or "")
+            if r:
+                a, b = int(r.group(1)), int(r.group(2) or len(data) - 1)
+                data = data[a:b + 1]
+            return self.send(206 if r else 200, data, "application/octet-stream", 2_000_000)
         if rest == "master.m3u8":
             return self.send(200, master(source).encode())
         sm = re.match(r"^(\d+)/(index\.m3u8|(\d+|intro)\.ts)$", rest)
@@ -100,6 +116,8 @@ class Handler(BaseHTTPRequestHandler):
         if file == "index.m3u8":
             return self.send(200, media(source).encode())
         index = sm.group(3)
+        if source == "slowseg1080":
+            time.sleep(9)
         if source == "flaky1080" and index != "intro" and int(index) >= 30:
             return self.send(404, b"gone", "text/plain")
         body = OTHER if source == "other720" else BODY
