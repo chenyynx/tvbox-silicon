@@ -80,6 +80,8 @@ private let opmlList = """
     #expect(outlines.map(\.address.absoluteString) == ["https://feeds.example.com/thepaper",
                                                        "https://notes.example.com/feed.xml",
                                                        "https://blog.example.com/atom.xml"])
+    // The folder outline categorises the feeds under it; a top-level feed has none.
+    #expect(outlines.map(\.folder) == ["News", "News", nil])
 
     // Other XML, a web page, a TVBox configuration and a playlist are none of them feeds.
     let others = [
@@ -287,4 +289,74 @@ private func item(_ id: String, _ title: String, day: Int) -> FeedDocument.Item 
     #expect(library.unreadCount == 0)
     #expect(library.newestArticles(limit: 300).isEmpty)
     #expect(FeedLibrary(root: root).subscriptions.count == 200)
+}
+
+/// A feed turned off is not refreshable but keeps its articles; a failed refresh is recorded on
+/// the feed until a success clears it; a list saved before these fields decodes as on and unfailed.
+@Test func feedLibraryTurnOffAndFailureState() throws {
+    let (library, root) = temporaryLibrary()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let address = URL(string: "https://feeds.example.com/thepaper")!
+    library.add(address, document: FeedDocument(title: "Example Daily", items: [item("1", "One", day: 1)]))
+    #expect(library.subscription(address)?.isEnabled == true)
+    #expect(library.refreshable.count == 1)
+
+    library.setEnabled(address, false)
+    #expect(library.subscription(address)?.isEnabled == false)
+    #expect(library.refreshable.isEmpty)
+    #expect(library.allArticles.map(\.item.id) == ["1"])
+    #expect(FeedLibrary(root: root).subscription(address)?.enabled == false)
+
+    library.recordFailure(address, message: "boom")
+    let failed = try #require(library.subscription(address))
+    #expect(failed.isFailed)
+    #expect(failed.lastError == "boom")
+    #expect(failed.lastFailedAt != nil)
+    #expect(FeedLibrary(root: root).subscription(address)?.lastError == "boom")
+
+    library.add(address, document: FeedDocument(title: "Example Daily", items: [item("2", "Two", day: 2)]))
+    let recovered = try #require(library.subscription(address))
+    #expect(!recovered.isFailed)
+    #expect(recovered.lastError == nil)
+    #expect(recovered.enabled == false)
+
+    // A feeds.json saved before enabled/lastError existed.
+    let legacy = #"[{"address":"https://feeds.example.com/old","title":"Old","added":0,"unread":0}]"#
+    let decoded = try JSONDecoder().decode([FeedSubscription].self, from: Data(legacy.utf8))
+    #expect(decoded.first?.isEnabled == true)
+    #expect(decoded.first?.isFailed == false)
+}
+
+
+/// OPML folders are kept with each feed, nested folders as a path; re-importing a list fills in
+/// the folder of a feed imported before folders were kept, without adding it again or losing
+/// its articles; a list saved before folders decodes ungrouped.
+@Test func feedLibraryKeepsOPMLFolders() throws {
+    let (library, root) = temporaryLibrary()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let nested = """
+    <?xml version="1.0"?><opml version="2.0"><body>
+     <outline text="News"><outline text="Tech">
+      <outline text="Daily" type="rss" xmlUrl="https://feeds.example.com/thepaper"/>
+     </outline></outline>
+     <outline text="Blog" type="rss" xmlUrl="https://blog.example.com/atom.xml"/>
+    </body></opml>
+    """
+    let outlines = try #require(OPMLParser.outlines(Data(nested.utf8)))
+    #expect(outlines.map(\.folder) == ["News / Tech", nil])
+
+    // Imported the old way first: no folder. Re-importing the list categorises it in place.
+    #expect(library.add(outlines[0].address, title: outlines[0].title))
+    library.add(outlines[0].address,
+                document: FeedDocument(title: "Example Daily", items: [item("1", "One", day: 1)]))
+    #expect(library.subscription(outlines[0].address)?.folder == nil)
+    #expect(library.add(outlines) == 1)
+    #expect(library.subscriptions.map(\.folder) == ["News / Tech", nil])
+    #expect(library.articles(in: outlines[0].address).count == 1)
+    #expect(FeedLibrary(root: root).subscriptions.map(\.folder) == ["News / Tech", nil])
+
+    // A feeds.json saved before folder existed.
+    let legacy = #"[{"address":"https://feeds.example.com/old","title":"Old","added":0,"unread":0}]"#
+    let decoded = try JSONDecoder().decode([FeedSubscription].self, from: Data(legacy.utf8))
+    #expect(decoded.first?.folder == nil)
 }

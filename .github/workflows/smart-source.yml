@@ -1,4 +1,4 @@
-# Smart source branch: TVCore tests, the fault-injection end-to-end check, and an unsigned iOS test build
+# Smart source branch (upstream 1.8.52 adds libmpv: built per job, ios / macos-arm64 slices only): TVCore tests, the fault-injection end-to-end check, and an unsigned iOS test build
 # (映匣测试版, its own bundle ID so it sits beside the official app). Sideload the IPA with your own Apple Account.
 name: smart-source
 on:
@@ -52,6 +52,19 @@ jobs:
             ~/Library/Caches/tvbox-ffmpeg
             ~/Library/Caches/tvbox-libass
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/tvbox-mpv
+          key: mpv-macos-${{ hashFiles(Scripts/build-apple-mpv.sh, Vendor/MPV/patches/**, Scripts/build-apple-ffmpeg.sh, Scripts/build-apple-libass.sh) }}
+      - name: mpv (macos; upstream 1.8.52 links libmpv for its second player engine)
+        run: |
+          command -v pkg-config || command -v pkgconf || brew install pkgconf
+          MPV_SLICES="macos-arm64" Scripts/build-apple-mpv.sh
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/Library/Caches/tvbox-mpv
+          key: mpv-macos-${{ hashFiles(Scripts/build-apple-mpv.sh, Vendor/MPV/patches/**, Scripts/build-apple-ffmpeg.sh, Scripts/build-apple-libass.sh) }}
       - name: Package for this toolchain
         # The runner's Swift rejects @main in a file named main.swift without -parse-as-library (TVBoxProbe, a CLI the
         # tests never run). CI-only; Package.swift in the repo is unchanged.
@@ -126,6 +139,19 @@ jobs:
             ~/Library/Caches/tvbox-ffmpeg
             ~/Library/Caches/tvbox-libass
           key: media-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/tvbox-mpv
+          key: mpv-ios-${{ hashFiles(Scripts/build-apple-mpv.sh, Vendor/MPV/patches/**, Scripts/build-apple-ffmpeg.sh, Scripts/build-apple-libass.sh) }}
+      - name: mpv (ios; upstream 1.8.52 links libmpv for its second player engine)
+        run: |
+          command -v pkg-config || command -v pkgconf || brew install pkgconf
+          MPV_SLICES="ios" Scripts/build-apple-mpv.sh
+      - uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/Library/Caches/tvbox-mpv
+          key: mpv-ios-${{ hashFiles(Scripts/build-apple-mpv.sh, Vendor/MPV/patches/**, Scripts/build-apple-ffmpeg.sh, Scripts/build-apple-libass.sh) }}
       - name: Java host
         # Before the runtime: its native bindings compile against host.jar and its libraries.
         run: Scripts/build-java-host.sh
@@ -153,7 +179,16 @@ jobs:
         run: brew install python@3.14 && Scripts/build-apple-python.sh ios
       - name: Project
         # project.yml lists the Mac-only Node and Python hosts as folders; the iOS build never reads them.
-        run: mkdir -p build/ScriptHost build/PythonHost && xcodegen generate
+        # Upstream 1.8.52 fails a Release build without the private-script key vault, which lives in the private
+        # yingxia-accounts repo; this test build simply can't open release-sealed scripts. CI-only edit.
+        run: |
+          python3 - <<'PY'
+          p = "project.yml"; s = open(p).read()
+          old = 'if [ "$CONFIGURATION" = Release ]; then "$SRCROOT/Scripts/generate-script-vault.sh" --check'
+          assert old in s, "vault check moved"
+          open(p, "w").write(s.replace(old, 'if false; then "$SRCROOT/Scripts/generate-script-vault.sh" --check'))
+          PY
+          mkdir -p build/ScriptHost build/PythonHost && xcodegen generate
       - name: Build
         run: |
           set -o pipefail

@@ -97,7 +97,7 @@ struct WatchNowPhonePage: View {
             if !store.visibleHistory.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button(L10n.text("Clear history"), systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                        Button(L10n.text("Clear history"), menuIcon: "trash", role: .destructive) { confirmsDelete = true }
                     } label: {
                         Label(L10n.text("More"), systemImage: "ellipsis")
                     }
@@ -367,7 +367,7 @@ private struct WatchNowPhoneHero: View {
         .onTapGesture { resume(entry) }
         // Long-press takes a title back out of Up Next (#5312), as a Continue Watching card's menu does.
         .contextMenu {
-            Button(L10n.text("Remove from history"), systemImage: "trash", role: .destructive) {
+            Button(L10n.text("Remove from history"), menuIcon: "trash", role: .destructive) {
                 store.playbackHistory.remove(entry.id)
             }
         }
