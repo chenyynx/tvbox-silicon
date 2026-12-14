@@ -55,7 +55,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/tvbox-mpv
-          key: mpv-macos-${{ hashFiles(Scripts/build-apple-mpv.sh, Vendor/MPV/patches/**, Scripts/build-apple-ffmpeg.sh, Scripts/build-apple-libass.sh) }}
+          key: mpv-macos-${{ hashFiles('Scripts/build-apple-mpv.sh', 'Vendor/MPV/patches/**', 'Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: mpv (macos; upstream 1.8.52 links libmpv for its second player engine)
         run: |
           command -v pkg-config || command -v pkgconf || brew install pkgconf
@@ -64,7 +64,7 @@ jobs:
         continue-on-error: true
         with:
           path: ~/Library/Caches/tvbox-mpv
-          key: mpv-macos-${{ hashFiles(Scripts/build-apple-mpv.sh, Vendor/MPV/patches/**, Scripts/build-apple-ffmpeg.sh, Scripts/build-apple-libass.sh) }}
+          key: mpv-macos-${{ hashFiles('Scripts/build-apple-mpv.sh', 'Vendor/MPV/patches/**', 'Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: Package for this toolchain
         # The runner's Swift rejects @main in a file named main.swift without -parse-as-library (TVBoxProbe, a CLI the
         # tests never run). CI-only; Package.swift in the repo is unchanged.
@@ -142,7 +142,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/tvbox-mpv
-          key: mpv-ios-${{ hashFiles(Scripts/build-apple-mpv.sh, Vendor/MPV/patches/**, Scripts/build-apple-ffmpeg.sh, Scripts/build-apple-libass.sh) }}
+          key: mpv-ios-${{ hashFiles('Scripts/build-apple-mpv.sh', 'Vendor/MPV/patches/**', 'Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: mpv (ios; upstream 1.8.52 links libmpv for its second player engine)
         run: |
           command -v pkg-config || command -v pkgconf || brew install pkgconf
@@ -151,7 +151,7 @@ jobs:
         continue-on-error: true
         with:
           path: ~/Library/Caches/tvbox-mpv
-          key: mpv-ios-${{ hashFiles(Scripts/build-apple-mpv.sh, Vendor/MPV/patches/**, Scripts/build-apple-ffmpeg.sh, Scripts/build-apple-libass.sh) }}
+          key: mpv-ios-${{ hashFiles('Scripts/build-apple-mpv.sh', 'Vendor/MPV/patches/**', 'Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
       - name: Java host
         # Before the runtime: its native bindings compile against host.jar and its libraries.
         run: Scripts/build-java-host.sh
