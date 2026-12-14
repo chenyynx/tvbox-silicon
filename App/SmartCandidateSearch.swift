@@ -60,7 +60,7 @@ import TVCore
         var searchCooling = 0
         for site in config.sites {
             guard byKey[site.key] == nil, site.key != playing, site.searchable, site.canBrowse(jarURL: jarURL) else { continue }
-            guard !store.leftOutOfSearch(site, origin: origin), !AudioSources.isCandidate(site) else { continue }
+            guard !store.leftOutOfSearch(site, origin: origin), !AudioSources.isCandidate(site, origin: origin) else { continue }
             byKey[site.key] = site
             let key = SmartSourceStore.key(site, origin: origin)
             let score: Double = SmartSourceStore.shared.score(key, now: now).total
