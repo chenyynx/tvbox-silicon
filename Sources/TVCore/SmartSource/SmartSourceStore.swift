@@ -70,6 +70,10 @@ import Network
             }
             record.outcome(!failed, at: now)
             if kind == .search { SmartSearchCooldown.recordSearch(&record, failed: failed, at: now) }
+            if let error {
+                let text = error.localizedDescription + " " + String(describing: error)
+                record.noteFailure(kind == .search ? .search : .detail, reason: SmartFailureReason.classify(text), at: now)
+            }
         }
     }
 
@@ -98,6 +102,7 @@ import Network
                 if failed { day.startFailures += 1 } else { day.startSeconds += min(max(0, seconds ?? 0), 60) }
             }
             record.outcome(!failed, at: now)
+            if failed { record.noteFailure(.start, reason: SmartFailureReason(category: .noPicture), at: now) } else { record.lastPlayed = now }
         }
     }
 
@@ -172,6 +177,15 @@ import Network
             if records[target] == nil { records[target] = record; changed.insert(target) }
         }
         scheduleSave()
+    }
+
+    /// Every source with a record (Source Scores).
+    public var keys: [String] { _ = revision; return Array(records.keys) }
+
+    /// Forgets one source's record (Source Scores › Reset).
+    public func remove(_ key: String) {
+        guard records[key] != nil else { return }
+        records[key] = nil; changed.insert(key); revision &+= 1; scheduleSave()
     }
 
     /// Forgets every record (Settings › Smart source › Reset).

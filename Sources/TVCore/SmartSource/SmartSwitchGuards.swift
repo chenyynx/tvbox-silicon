@@ -15,6 +15,8 @@ public final class SmartMeasuredTiers: @unchecked Sendable {
         public var width: Int
         public var height: Int
         public var at: Date
+        /// The line's own name, for the line entries (Source Scores shows it); nil elsewhere and in older entries.
+        public var name: String? = nil
         public var value: SmartQuality.Tier { SmartQuality.Tier(rawValue: tier) ?? .unknown }
     }
 
@@ -42,7 +44,13 @@ public final class SmartMeasuredTiers: @unchecked Sendable {
         guard tier != .unknown else { return }
         let entry = Entry(tier: tier.rawValue, width: width, height: height, at: now)
         lock.lock()
-        if let line, !line.isEmpty { entries[Self.key(source: source, title: title, line: line)] = entry }
+        if let line, !line.isEmpty {
+            entries[Self.key(source: source, title: title, line: line)] = entry
+            // The line's name across titles: "超级无敌4k" that showed 720P here isn't taken at its word on the next title.
+            var named = entry
+            named.name = line
+            entries[Self.lineKey(source: source, line: line)] = named
+        }
         entries[Self.key(source: source, title: title, line: nil)] = entry
         let cutoff = now.addingTimeInterval(-Self.lifetime)
         entries = entries.filter { $0.value.at > cutoff }
@@ -64,6 +72,52 @@ public final class SmartMeasuredTiers: @unchecked Sendable {
             if let entry = entries[key], entry.at > cutoff, entry.value != .unknown { return entry.value }
         }
         return nil
+    }
+
+    static func lineKey(source: String, line: String) -> String {
+        key(source: source, title: "\u{1}line", line: SmartTierGuess.lineIdentity(line))
+    }
+
+    /// The picture this source's line (by its name, whatever the title) showed last; nil when never measured.
+    public func lineTier(source: String, line: String?, now: Date = Date()) -> SmartQuality.Tier? {
+        guard let line, !line.isEmpty else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        guard let entry = entries[Self.lineKey(source: source, line: line)], entry.at > now.addingTimeInterval(-Self.lifetime),
+              entry.value != .unknown else { return nil }
+        return entry.value
+    }
+
+    /// What each line of a source (by name) showed last, newest first (Source Scores): the name, and the tier its name
+    /// claims next to the one measured.
+    public func lines(source: String) -> [(name: String, claimed: SmartQuality.Tier, measured: SmartQuality.Tier, at: Date)] {
+        lock.lock(); defer { lock.unlock() }
+        let prefix = source + "\u{1F}" + "\u{1}line" + "\u{1F}"
+        return entries.filter { $0.key.hasPrefix(prefix) }.map { key, entry in
+            let name = entry.name ?? String(key.dropFirst(prefix.count))
+            return (name, SmartTierGuess.tier(inName: name), entry.value, entry.at)
+        }.sorted { $0.at > $1.at }
+    }
+
+    /// The titles measured on a source and what each showed (any line), newest first (Source Scores).
+    public func titles(source: String) -> [(title: String, tier: SmartQuality.Tier, at: Date)] {
+        lock.lock(); defer { lock.unlock() }
+        let prefix = source + "\u{1F}"
+        let suffix = "\u{1F}*"
+        return entries.compactMap { key, entry -> (String, SmartQuality.Tier, Date)? in
+            guard key.hasPrefix(prefix), key.hasSuffix(suffix) else { return nil }
+            let title = String(key.dropFirst(prefix.count).dropLast(suffix.count))
+            guard !title.hasPrefix("\u{1}") else { return nil }
+            return (title, entry.value, entry.at)
+        }.sorted { $0.2 > $1.2 }.map { (title: $0.0, tier: $0.1, at: $0.2) }
+    }
+
+    /// Forgets what one source measured (Source Scores › Reset).
+    public func remove(source: String) {
+        lock.lock()
+        entries = entries.filter { !$0.key.hasPrefix(source + "\u{1F}") }
+        let snapshot = entries
+        lock.unlock()
+        if let data = try? JSONEncoder().encode(snapshot) { defaults.set(data, forKey: Self.defaultsKey) }
     }
 
     public func entry(source: String, title: String, line: String? = nil) -> Entry? {
@@ -194,13 +248,33 @@ public enum SmartMoveGuard {
     /// A copy the viewer turned away from within this long isn't moved to again, except when what plays failed.
     public static let rejected: TimeInterval = 30 * 60
 
+    /// `lock`: the tier the viewer locked for the title, nil for automatic. A stall never moves to a known-lower tier,
+    /// nor (when what plays, or the lock, is known) to a copy whose tier nobody knows: staying beats a downgrade. Under
+    /// a lock a stall also never moves below the locked tier unless what plays is below it already.
     public static func check(_ kind: Kind, playing: SmartQuality.Tier, candidate: SmartQuality.Tier,
-                             leftAt: Date?, rejectedAt: Date?, now: Date) -> SmartNoOp? {
+                             leftAt: Date?, rejectedAt: Date?, now: Date, lock: SmartQuality.Tier? = nil) -> SmartNoOp? {
         if kind == .failure { return nil }
         if let rejectedAt, now.timeIntervalSince(rejectedAt) < rejected { return .userRejected }
         if let leftAt, now.timeIntervalSince(leftAt) < recentlyLeft { return .recentlyLeft }
-        if kind == .stall, playing != .unknown, candidate != .unknown, candidate < playing { return .lowerTier }
+        if kind == .stall {
+            if candidate == .unknown, playing != .unknown || lock != nil { return .unknownTier }
+            if playing != .unknown, candidate < playing { return .lowerTier }
+            if let lock, candidate < lock, playing == .unknown { return .lowerTier }
+        }
         return nil
+    }
+
+    /// The order a failure tries the standbys in (it may go anywhere, since nothing plays): copies known to be at least
+    /// the wanted tier (the lock, else what played), then copies of unknown tier, then lower ones sharpest first; the
+    /// ranking's order kept within each group. Indices into `tiers`.
+    public static func failureOrder(_ tiers: [SmartQuality.Tier], playing: SmartQuality.Tier, lock: SmartQuality.Tier?) -> [Int] {
+        guard let wanted = lock ?? (playing == .unknown ? nil : playing) else { return Array(tiers.indices) }
+        let same = tiers.indices.filter { tiers[$0] != .unknown && tiers[$0] >= wanted }
+        let unknown = tiers.indices.filter { tiers[$0] == .unknown }
+        let lower = tiers.indices.filter { tiers[$0] != .unknown && tiers[$0] < wanted }
+            .enumerated().sorted { a, b in tiers[a.element] != tiers[b.element] ? tiers[a.element] > tiers[b.element] : a.offset < b.offset }
+            .map(\.element)
+        return same + unknown + lower
     }
 }
 

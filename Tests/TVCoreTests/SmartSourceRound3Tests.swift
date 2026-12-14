@@ -102,7 +102,8 @@ final class SmartSourceRound3Tests: XCTestCase {
         // A failure goes anywhere that plays.
         XCTAssertNil(SmartMoveGuard.check(.failure, playing: .fhd1080, candidate: .hd720, leftAt: now, rejectedAt: now, now: now))
         XCTAssertNil(SmartMoveGuard.check(.stall, playing: .fhd1080, candidate: .fhd1080, leftAt: nil, rejectedAt: nil, now: now))
-        XCTAssertNil(SmartMoveGuard.check(.stall, playing: .fhd1080, candidate: .unknown, leftAt: nil, rejectedAt: nil, now: now))
+        // Round 4: a stall no longer gambles on a copy of unknown tier when what plays is known.
+        XCTAssertEqual(SmartMoveGuard.check(.stall, playing: .fhd1080, candidate: .unknown, leftAt: nil, rejectedAt: nil, now: now), .unknownTier)
         XCTAssertEqual(SmartMoveGuard.check(.stall, playing: .hd720, candidate: .fhd1080, leftAt: now.addingTimeInterval(-60), rejectedAt: nil, now: now), .recentlyLeft)
         XCTAssertNil(SmartMoveGuard.check(.stall, playing: .hd720, candidate: .fhd1080, leftAt: now.addingTimeInterval(-SmartMoveGuard.recentlyLeft - 1), rejectedAt: nil, now: now))
         XCTAssertEqual(SmartMoveGuard.check(.upgrade, playing: .hd720, candidate: .uhd4k, leftAt: nil, rejectedAt: now.addingTimeInterval(-60), now: now), .userRejected)

@@ -4458,6 +4458,12 @@ extension PlaybackSession {
 
     /// The one calm line, and a second one suggesting another line only once the wait has run long.
     private func message(elapsed: TimeInterval, resume: Double?, linesHint: Bool) -> PlaybackWait {
+        #if !os(tvOS)
+        // A smart source move loading its copy: one status says where it goes and from when (no second notice).
+        if let switching = SmartPlaybackCenter.shared.switching {
+            return PlaybackWait(message: Self.smartSwitching(to: switching.target.name, resume: switching.resume ?? resume))
+        }
+        #endif
         if let switchNotice { return PlaybackWait(message: Self.preparing(resume), caption: switchNotice) }
         // A saved download waits only on this device (making its MP4, say): no server, line or connection to blame.
         if savedDownload { return PlaybackWait(message: loading ? Self.preparing(resume) : L10n.text("Buffering…")) }
@@ -4478,6 +4484,13 @@ extension PlaybackSession {
             }
         }
         return PlaybackWait(message: loading ? Self.preparing(resume) : L10n.text("Buffering…"))
+    }
+
+    /// "Switching to 虎斑 · from 1:09" while a smart source move loads.
+    static func smartSwitching(to name: String, resume: Double?) -> String {
+        guard let resume, resume.isFinite, resume >= 5 else { return L10n.text("Switching to %@…", name) }
+        let pattern: Duration.TimeFormatStyle.Pattern = resume >= 3600 ? .hourMinuteSecond : .minuteSecond
+        return L10n.text("Switching to %@ · from %@", name, Duration.seconds(Int(resume)).formatted(.time(pattern: pattern)))
     }
 
     /// "Getting it ready", with the place playback picks up from when there is one.

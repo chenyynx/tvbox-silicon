@@ -6,7 +6,7 @@ import Foundation
 public enum SmartTierGuess {
     /// Where a tier came from, strongest first.
     public enum Basis: Int, Comparable, Sendable {
-        case none = 0, sourceRecord = 1, name = 2, playlist = 3, measured = 4
+        case none = 0, sourceRecord = 1, lineHistory = 2, name = 3, fileName = 4, probed = 5, playlist = 6, measured = 7
         public static func < (lhs: Basis, rhs: Basis) -> Bool { lhs.rawValue < rhs.rawValue }
     }
 
@@ -69,6 +69,69 @@ public enum SmartTierGuess {
         let named = tier(inNames: names)
         if named != .unknown { return Guess(tier: named, basis: .name) }
         if let sourceRecord, sourceRecord != .unknown { return Guess(tier: sourceRecord, basis: .sourceRecord) }
+        return .unknown
+    }
+}
+
+extension SmartTierGuess {
+    /// A line's name as compared across titles: case, spaces and punctuation left out ("超级无敌4K" is "超级无敌4k").
+    public static func lineIdentity(_ line: String) -> String {
+        String(line.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
+    private static let tokens: [(tier: SmartQuality.Tier, regex: NSRegularExpression)] = [
+        (.uhd4k, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(4k|2160[pi])(?![0-9集话話回期])|(?<![0-9a-z])uhd(?![0-9a-z])"#)),
+        (.qhd2k, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(1440[pi])(?![0-9])"#)),
+        (.fhd1080, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(1080[pi])(?![0-9])"#)),
+        (.hd720, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(720[pi])(?![0-9])"#)),
+        (.sd, try! NSRegularExpression(pattern: #"(?i)(?<![0-9])(480[pi]|360[pi]|540[pi])(?![0-9])"#)),
+    ]
+
+    /// The tier a file name states by resolution ("2160p", "1080p", "4K"), not by words like 高清 an episode is called.
+    public static func resolutionToken(in name: String) -> SmartQuality.Tier {
+        let range = NSRange(name.startIndex..., in: name)
+        for entry in tokens where entry.regex.firstMatch(in: name, range: range) != nil { return entry.tier }
+        return .unknown
+    }
+
+    /// What is known about one copy (a source's episode on one of its lines), strongest first.
+    public struct Evidence: Sendable {
+        /// The player's picture for this title on this line of the source.
+        public var measuredLine: Tier? = nil
+        /// What the stream itself stated to a probe: a master's RESOLUTION or the bytes' sequence header.
+        public var probed: Tier? = nil
+        public var probedFromPlaylist = false
+        /// The episode's own name: a drive file's "…2160p…" or "…1080p.NF.WEB-DL…".
+        public var episodeName: String? = nil
+        /// The player's picture for this title on another line of the source.
+        public var measuredTitle: Tier? = nil
+        /// The line's name ("超级无敌4k") and what that line of the source showed on any title.
+        public var lineName: String? = nil
+        public var lineHistory: Tier? = nil
+        /// The title's own names at the source (its name, remarks): a folder holding several versions may say "4K".
+        public var titleNames: [String] = []
+        public init() {}
+        public typealias Tier = SmartQuality.Tier
+    }
+
+    /// One copy's tier. A file's own name beats the title's and the line's; a line's name that the source's line has
+    /// already shown to be lower (on any title) is taken at what it showed. The source's history on other titles
+    /// never stands in for this one.
+    public static func resolve(_ e: Evidence) -> Guess {
+        if let t = e.measuredLine, t != .unknown { return Guess(tier: t, basis: .measured) }
+        if let t = e.probed, t != .unknown { return Guess(tier: t, basis: e.probedFromPlaylist ? .playlist : .probed) }
+        if let name = e.episodeName {
+            let t = resolutionToken(in: name)
+            if t != .unknown { return Guess(tier: t, basis: .fileName) }
+        }
+        if let t = e.measuredTitle, t != .unknown { return Guess(tier: t, basis: .measured) }
+        let named = e.lineName.map { tier(inName: $0) } ?? .unknown
+        if let history = e.lineHistory, history != .unknown, named == .unknown || history < named {
+            return Guess(tier: history, basis: .lineHistory)
+        }
+        if named != .unknown { return Guess(tier: named, basis: .name) }
+        let titled = tier(inNames: e.titleNames)
+        if titled != .unknown { return Guess(tier: titled, basis: .name) }
         return .unknown
     }
 }

@@ -65,8 +65,19 @@ public struct SmartSourceRecord: Codable, Equatable, Sendable {
     /// these existed still decode.
     public var searchFailStreak: Int?
     public var lastSearchFailure: Date?
+    /// The latest failures and why, newest last, at most 6 (Source Scores). Optional: older records decode.
+    public var failureNotes: [SmartFailureNote]?
+    /// When it last played here (Source Scores' "last played").
+    public var lastPlayed: Date?
 
     public init() {}
+
+    public mutating func noteFailure(_ kind: SmartFailureNote.Kind, reason: SmartFailureReason, at date: Date) {
+        var notes = failureNotes ?? []
+        notes.append(SmartFailureNote(at: date, kind: kind, reason: reason))
+        if notes.count > 6 { notes.removeFirst(notes.count - 6) }
+        failureNotes = notes
+    }
 
     public static func dayIndex(_ date: Date) -> Int { Int((date.timeIntervalSinceReferenceDate / 86400).rounded(.down)) }
 
@@ -240,5 +251,58 @@ public enum SmartExploration {
             .filter { $0.lastProbe.map { now.timeIntervalSince($0) >= staleAfter } ?? true }
             .sorted { ($0.lastProbe ?? .distantPast) < ($1.lastProbe ?? .distantPast) }
             .prefix(limit).map(\.key)
+    }
+}
+
+/// One failure of a source, for Source Scores.
+public struct SmartFailureNote: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case search, detail, start }
+    public var at: Date
+    public var kind: Kind
+    public var reason: SmartFailureReason
+}
+
+/// Why a source failed, in words a viewer reads ("插件不兼容", "地址无效", "服务器错误 HTTP 405", "超时"), from the
+/// error the request ended with.
+public struct SmartFailureReason: Codable, Equatable, Sendable {
+    public enum Category: String, Codable, Sendable {
+        case pluginIncompatible, invalidAddress, serverError, timeout, needsLogin, network, noPicture, other
+    }
+    public var category: Category
+    public var code: Int?
+    public init(category: Category, code: Int? = nil) { self.category = category; self.code = code }
+
+    public static func classify(_ text: String) -> SmartFailureReason {
+        let t = text.lowercased()
+        func has(_ words: String...) -> Bool { words.contains { t.contains($0) } }
+        if has("noclassdeffound", "classnotfound", "pluginincompatible", "class_conversion", "exceptionininitializer",
+               "nosuchmethod", "incompatible") { return .init(category: .pluginIncompatible) }
+        if has("invalid url", "unsupported url", "bad url", "地址无效", "invalid address") { return .init(category: .invalidAddress) }
+        if let range = t.range(of: #"http[ /]?(\d{3})"#, options: .regularExpression) {
+            let digits = t[range].filter(\.isNumber)
+            return .init(category: .serverError, code: Int(digits))
+        }
+        if has("timed out", "timeout", "took too long", "超时", "too long to respond") { return .init(category: .timeout) }
+        if has("login", "登录", "sign in", "cookie") { return .init(category: .needsLogin) }
+        if has("offline", "network", "connection", "socket hang up", "网络", "dns", "-1009", "-1004", "-1005") {
+            return .init(category: .network)
+        }
+        return .init(category: .other)
+    }
+}
+
+/// Sources the viewer took out of automatic moves (Source Scores › "Don't Switch to It Automatically"): smart source
+/// never moves to them by itself; they still play when chosen.
+public enum SmartSourceExclusions {
+    static let defaultsKey = "smartSource.excluded"
+
+    public static func isExcluded(_ key: String, defaults: UserDefaults = .standard) -> Bool {
+        (defaults.stringArray(forKey: defaultsKey) ?? []).contains(key)
+    }
+
+    public static func set(_ key: String, excluded: Bool, defaults: UserDefaults = .standard) {
+        var keys = Set(defaults.stringArray(forKey: defaultsKey) ?? [])
+        if excluded { keys.insert(key) } else { keys.remove(key) }
+        defaults.set(keys.sorted(), forKey: defaultsKey)
     }
 }

@@ -756,6 +756,9 @@ struct SourcesLibraryView: View {
                     RouteLink { SourceCheckView() } label: { CheckSourcesRow() }
                     .tileButton()
                     .accessibilityIdentifier("sources.check")
+                    RouteLink { SmartSourceScoresView() } label: { SourceScoresRow() }
+                    .tileButton()
+                    .accessibilityIdentifier("sources.scores")
                 }
                 if sites.count > 1 {
                     Button { arrangingOrder = true } label: {
@@ -1108,6 +1111,14 @@ private struct CheckSourcesRow: View {
     @Environment(Store.self) private var store
     var body: some View {
         LibraryRow(symbol: "k-circle-check-green", tint: .green, title: L10n.text("Check Sources"), value: store.sourceCheckSummary)
+    }
+}
+
+/// Sources › Source Scores (smart source), beside Check Sources.
+private struct SourceScoresRow: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        LibraryRow(symbol: "k-gauge-blue", tint: .blue, title: L10n.text("Source Scores"), value: SourceScoresRowValue.summary(store: store))
     }
 }
 

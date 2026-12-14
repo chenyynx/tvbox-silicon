@@ -23,8 +23,11 @@ public actor SmartProbe {
         public var raw: SmartHLS.Media?
         /// Bits per second one segment (or the first megabytes of a file) came at.
         public var speed: Double?
+        /// The picture the stream's own bytes state (a segment's or file's header, `SmartPictureSniff`).
+        public var picture: SmartPictureSniff.Size? = nil
         public var duration: Double? { media.map { $0.total } }
-        public var best: SmartQuality? { variants.first }
+        /// The sharpest variant a master states, else the picture its bytes state.
+        public var best: SmartQuality? { variants.first ?? picture.map { SmartQuality(tier: $0.tier) } }
     }
 
     public static let timeout: TimeInterval = 4
@@ -146,7 +149,8 @@ public actor SmartProbe {
             if response.isPage || Self.looksLikePage(data) { throw Failure.notMedia }
             // Not a playlist: a file. Its first bytes time the connection; its picture is the player's to tell.
             let speed = measureSpeed ? Self.speed(bytes: data.count, seconds: response.seconds) : nil
-            return Result(url: url, variants: [], media: nil, mediaBase: nil, adBreaks: 0, raw: nil, speed: speed)
+            return Result(url: url, variants: [], media: nil, mediaBase: nil, adBreaks: 0, raw: nil, speed: speed,
+                          picture: SmartPictureSniff.size(data))
         }
         var variants: [SmartQuality] = [], mediaText: String? = text, mediaBase = base
         if SmartHLS.isMaster(text) {
@@ -161,28 +165,49 @@ public actor SmartProbe {
         let media = mediaText.flatMap(SmartHLS.media)
         let ads = media.map { SmartHLS.adRuns($0, base: mediaBase).count } ?? 0
         var speed: Double?
+        var picture: SmartPictureSniff.Size?
         let left = deadline.timeIntervalSinceNow
         if measureSpeed, let media, left > 0.3 {
             let content = SmartHLS.content(media, base: mediaBase).segments
             // The second segment: the first is often a short intro card or served from a warmer cache.
             if let segment = content.dropFirst().first ?? content.first, let address = URL(string: segment.uri, relativeTo: mediaBase)?.absoluteURL {
-                speed = await sample(address, headers: headers, within: left)
+                let sampled = await sample(address, headers: headers, within: left)
+                speed = sampled.speed
+                // Its first bytes also state the picture (an MPEG-TS sequence header, an fMP4 fragment rarely does).
+                if let body = sampled.data { picture = SmartPictureSniff.size(body) }
             }
         }
-        return Result(url: url, variants: variants, media: media.map { SmartHLS.content($0, base: mediaBase) }, mediaBase: mediaBase, adBreaks: ads, raw: media, speed: speed)
+        // fMP4: the picture is in the initialisation segment (EXT-X-MAP), a few kilobytes.
+        if picture == nil, let text = mediaText, let initURI = Self.mapURI(text),
+           let address = URL(string: initURI, relativeTo: mediaBase)?.absoluteURL, deadline.timeIntervalSinceNow > 0.3,
+           let (body, _) = try? await fetch(address, headers: headers, limit: 256_000, timeout: max(0.5, deadline.timeIntervalSinceNow)) {
+            picture = SmartPictureSniff.size(body)
+        }
+        return Result(url: url, variants: variants, media: media.map { SmartHLS.content($0, base: mediaBase) }, mediaBase: mediaBase,
+                      adBreaks: ads, raw: media, speed: speed, picture: picture)
     }
 
-    /// One segment's first bytes, timed; nil when they don't all come within `seconds` (the playlist still counts).
-    func sample(_ url: URL, headers: [String: String], within seconds: TimeInterval) async -> Double? {
-        await withTaskGroup(of: Double??.self) { group in
+    /// The URI of a media playlist's EXT-X-MAP (the fMP4 initialisation segment).
+    static func mapURI(_ text: String) -> String? {
+        guard let line = text.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("#EXT-X-MAP:") }),
+              let range = line.range(of: #"URI="([^"]+)""#, options: .regularExpression) else { return nil }
+        let quoted = line[range].dropFirst(5).dropLast()
+        return String(quoted)
+    }
+
+    /// One segment's first bytes, timed, and the bytes; nil speed when they don't all come within `seconds` (the
+    /// playlist still counts).
+    func sample(_ url: URL, headers: [String: String], within seconds: TimeInterval) async -> (speed: Double?, data: Data?) {
+        typealias Sampled = (speed: Double?, data: Data?)
+        return await withTaskGroup(of: Sampled?.self) { group in
             group.addTask {
-                guard let (body, answer) = try? await self.fetch(url, headers: headers, limit: Self.sampleBytes, timeout: seconds) else { return .some(nil) }
-                return .some(Self.speed(bytes: body.count, seconds: answer.seconds))
+                guard let (body, answer) = try? await self.fetch(url, headers: headers, limit: Self.sampleBytes, timeout: seconds) else { return (nil, nil) }
+                return (Self.speed(bytes: body.count, seconds: answer.seconds), body)
             }
             group.addTask { try? await Task.sleep(for: .seconds(seconds)); return nil }
-            let first = await group.next() ?? nil
+            let first: Sampled?? = await group.next()
             group.cancelAll()
-            return first ?? nil
+            return (first ?? nil) ?? (nil, nil)
         }
     }
 

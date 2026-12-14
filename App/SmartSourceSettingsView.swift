@@ -66,6 +66,12 @@ struct SmartSourceSettingsView: View {
                         FormLabel(symbol: "waveform.path.ecg", tint: .pink, title: L10n.text("Check Every Source Now")).foregroundStyle(.primary)
                     }
                     .accessibilityIdentifier("settings.smartSource.checkNow")
+                    RouteLink { SmartSourceScoresView() } label: {
+                        FormLabel(symbol: "gauge.with.dots.needle.67percent", tint: .blue, title: L10n.text("Source Scores"),
+                                  subtitle: SourceScoresRowValue.summary(store: store))
+                            .foregroundStyle(.primary)
+                    }
+                    .accessibilityIdentifier("settings.smartSource.scores")
                 }
                 SettingsGroup(footer: L10n.text("Shows the tier playing, the standby source and the quality lock over the player, with buttons that act out a stall or a failure.")) {
                     Toggle(isOn: $debug) {
@@ -83,7 +89,10 @@ struct SmartSourceSettingsView: View {
             }
         }
         .confirmationDialog(L10n.text("Forget What Smart Source Learned"), isPresented: $confirmsReset) {
-            Button(L10n.text("Forget"), role: .destructive) { SmartSourceStore.shared.removeAll() }
+            Button(L10n.text("Forget"), role: .destructive) {
+                SmartSourceStore.shared.removeAll()
+                SmartMeasuredTiers.shared.removeAll()
+            }
         }
     }
 }

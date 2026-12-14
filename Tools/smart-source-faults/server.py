@@ -15,9 +15,11 @@ Sources:
   slowseg1080 1080P, playlists fast but every segment waits 9 s before answering (a proxy that is slow to start)
   page       answers its master address with an HTML player page (a line that needs sniffing)
   bigfile    /bigfile/movie: a 40 MB file with no extension, throttled to 2 MB/s, honouring Range
+  plain720   a media playlist only (/plain720/720/index.m3u8, no master, no RESOLUTION) whose segments are real
+             1280x720 H.264 MPEG-TS: the probe reads the tier from the segment's own sequence header
 Only the standard library; run with `python3 server.py --port 8931`.
 """
-import argparse, random, re, time
+import argparse, base64, random, re, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 def film(n=80, seed=7):
@@ -37,7 +39,11 @@ VARIANTS = {
     "slowseg1080": [("1080", 1920, 1080, 5_000_000, "SDR", "avc1.640028")],
     "page": [("1080", 1920, 1080, 5_000_000, "SDR", "avc1.640028")],
     "bigfile": [],
+    "plain720": [("720", 1280, 720, 2_500_000, "SDR", "avc1.64001f")],
 }
+# One 1280x720 H.264 frame in MPEG-TS (ffmpeg -f lavfi -i color=black:s=1280x720 -c:v libx264 -frames:v 1 -f mpegts).
+TS720 = base64.b64decode("R0AREABC8CUAAcEAAP8B/wAB/IAUSBIBBkZGbXBlZwlTZXJ2aWNlMDF3fEPK//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////9HQAAQAACwDQABwQAAAAHwACqxBLL//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////0dQABAAArASAAHBAADhAPAAG+EA8AAVvU1W////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////R0EAMAdQAAB7DH4AAAAB4AAAgIAFIQAH2GEAAAABCfAAAAABZ2QAH6zZQFAFuwEQAAADABAAAAMDIPGDGWAAAAABaOvjyyLAAAABBgX//6rcRem95tlIt5Ys2CDZI+7veDI2NCAtIGNvcmUgMTY0IHIzMTA4IDMxZTE5ZjkgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0gQ29weWxlZnQgMjAwMy0yMDIzIC0gaHR0cDovL3d3dy52aWRHAQARZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDExMyBtZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MSBjcW09MCBkZWFkem9uZUcBABI9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0zIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MyBiX3B5cmFtaWQ9MiBiX2FkYXB0PTEgRwEAE2JfYmlhcz0wIGRpcmVjdD0xIHdlaWdodGI9MSBvcGVuX2dvcD0wIHdlaWdodHA9MiBrZXlpbnQ9MjUwIGtleWludF9taW49MjUgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JHAQAUYXRpbz0xLjQwIGFxPTE6MS4wMACAAAABZYiEACv//vZzfAprbbCVLgV292aj5dCS5fsQYPrQAAADAAADAAADAAADAVBmYQdGv0ySuoAAAAMAAD3AAD4AAG6AATMAA9gADJAAOIAA/gAEyAAhoAD7AAYoADrAAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAEcBADWFAP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////wADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADANmB")
+NULL_PACKET = b"\x47\x1f\xff\x10" + b"\xff" * 184
 THROTTLE = {"slow4k": 3_000_000 / 8}  # bytes per second
 # Keep segments small: tests time the transfer of the probe's sample, not whole segments.
 SCALE = 1 / 40
@@ -125,6 +131,8 @@ class Handler(BaseHTTPRequestHandler):
         size = int(bw / 8 * duration * SCALE)
         rng = self.headers.get("Range")
         data = b"\x47" * size
+        if source == "plain720":
+            data = TS720 + NULL_PACKET * max(0, (size - len(TS720)) // 188)
         if rng:
             r = re.match(r"bytes=(\d+)-(\d*)", rng)
             if r:

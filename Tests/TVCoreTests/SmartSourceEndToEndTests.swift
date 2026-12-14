@@ -40,6 +40,14 @@ final class SmartSourceEndToEndTests: XCTestCase {
         XCTAssertEqual(found["other720"]?.best?.tier, .hd720)
     }
 
+    func testProbeReadsTheTierFromASegmentWhenThePlaylistStatesNone() async throws {
+        let out = await SmartProbe().outcome(server.appending(path: "plain720/720/index.m3u8"), timeout: 4)
+        let result = try XCTUnwrap(out.result, "failure: \(String(describing: out.failure))")
+        XCTAssertTrue(result.variants.isEmpty, "a media playlist states no RESOLUTION")
+        XCTAssertEqual(result.picture, .init(width: 1280, height: 720), "read from the segment's sequence header")
+        XCTAssertEqual(result.best?.tier, .hd720)
+    }
+
     func testProbeKeepsThePlaylistWhenTheSegmentIsSlow() async throws {
         let started = Date()
         let out = await SmartProbe().outcome(url("slowseg1080"), timeout: 3)

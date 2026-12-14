@@ -24,15 +24,17 @@ import TVCore
 
     /// One source's search, matched to the title; a failure is an empty answer (its record already counts it).
     nonisolated private static func ask(_ site: Site, origin: URL, jarURL: URL?, keyword: String,
-                                        wanted: SourceTitleMatch.Wanted) async -> Answer {
-        do {
-            let client = CatalogClient(site: site, origin: origin, jarURL: jarURL)
-            let page = try await client.list(category: nil, query: keyword, page: 1)
-            let more = SourceTitleMatch.candidates(page.videos, site: site, wanted: wanted)
-            return Answer(key: site.key, found: more, failed: false)
-        } catch {
-            return Answer(key: site.key, found: [], failed: true)
+                                        wanted: SourceTitleMatch.Wanted, seconds: TimeInterval, urgent: Bool) async -> Answer {
+        // Background: the viewer's own search goes first.
+        if !urgent { await SmartPluginGate.shared.waitForUser() }
+        let client = CatalogClient(site: site, origin: origin, jarURL: jarURL)
+        // A slow source is left behind (its answer would come too late to matter).
+        let page: CatalogPage? = await SmartPlayback.withDeadline(seconds) {
+            try await client.list(category: nil, query: keyword, page: 1)
         }
+        guard let page else { return Answer(key: site.key, found: [], failed: true) }
+        let more = SourceTitleMatch.candidates(page.videos, site: site, wanted: wanted)
+        return Answer(key: site.key, found: more, failed: false)
     }
 
     static func run(_ store: Store, name: String, year: String?, playing: String,
@@ -84,17 +86,21 @@ import TVCore
         let (stream, continuation) = AsyncStream.makeStream(of: Answer?.self)
         var running: [Task<Void, Never>] = []
         var next = 0
+        let perSource = plan.perSource
+        let urgent = plan.urgent
         func launch() {
             guard next < sites.count else { return }
             let site = sites[next]
             next += 1
             let task = Task.detached(priority: .utility) { () async -> Void in
-                let answer = await SmartCandidateSearch.ask(site, origin: origin, jarURL: jarURL, keyword: keyword, wanted: wanted)
+                let answer = await SmartCandidateSearch.ask(site, origin: origin, jarURL: jarURL, keyword: keyword, wanted: wanted,
+                                                            seconds: perSource, urgent: urgent)
                 continuation.yield(answer)
             }
             running.append(task)
         }
         let seconds = plan.deadline
+        let began = Date()
         let timer = Task.detached { () async -> Void in
             try? await Task.sleep(for: .seconds(seconds))
             continuation.yield(nil)
@@ -106,7 +112,7 @@ import TVCore
             answered += 1
             found += answer.found
             decisive += answer.found.filter { $0.decisive }.count
-            if plan.shouldStop(decisive: decisive) { stoppedEarly = true; break }
+            if plan.shouldStop(decisive: decisive, matches: found.count) { stoppedEarly = true; break }
             if answered >= sites.count { break }
             launch()
         }
@@ -115,7 +121,7 @@ import TVCore
         continuation.finish()
         let score = SmartRanking.score(origin: origin)
         let ranked = SourceTitleMatch.ranked(found, sourceOrder: positions, score: score)
-        Diagnostics.shared.record(.info, "smart", "search end answered=\(answered) matches=\(ranked.count) decisive=\(decisive) early=\(stoppedEarly) cancelled=\(Task.isCancelled)")
+        Diagnostics.shared.record(.info, "smart", "search end answered=\(answered) matches=\(ranked.count) decisive=\(decisive) early=\(stoppedEarly) cancelled=\(Task.isCancelled) urgent=\(urgent) ms=\(Int(Date().timeIntervalSince(began) * 1000))")
         return Outcome(matches: ranked, asked: sites.count, answered: answered, skippedDrives: order.skippedDrives,
                        skippedCooling: order.skippedCooling, stoppedEarly: stoppedEarly)
     }

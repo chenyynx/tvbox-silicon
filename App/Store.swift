@@ -2070,7 +2070,10 @@ import TVCore
 
     /// Change Source in the player (#3981): the episode playing, from `candidate`'s copy of the title, in the same player,
     /// from `position`. Going back to the search results to pick another source was the only way before.
+    /// `choose`: smart source picks the episode itself (only one it is sure of); `keepsPosition`: its pick is the same
+    /// episode, so `position` holds even where episodes carry no number (a dated variety episode).
     func switchSource(to candidate: SourceTitleMatch.Candidate, from channel: Channel, position: Double?,
+                      keepsPosition: Bool = false, choose: (([Episode]) -> Episode?)? = nil,
                       failed: ((String) -> Void)? = nil) {
         guard playing == channel, let config = subscription, let context = channel.historyContext,
               let catalog = catalog(for: channel) else { failed?(L10n.text("No other source has this title.")); return }
@@ -2083,13 +2086,19 @@ import TVCore
             defer { if self.switchingSource == candidate.id { self.switchingSource = nil; self.sourceSwitchTask = nil } }
             do {
                 let video = try await client.detail(candidate.video.id)
-                guard let episode = SourceSwitch.episodeOrCounterpart(for: current, among: playingEpisodes, in: video.episodes) else {
+                let picked: Episode?
+                if let choose {
+                    picked = choose(video.episodes)
+                } else {
+                    picked = SourceSwitch.episodeOrCounterpart(for: current, among: playingEpisodes, in: video.episodes)
+                }
+                guard let episode = picked else {
                     throw TVError.unsupported(L10n.text("This source doesn't have this episode yet."))
                 }
                 let resolved = try await client.playback(episode)
                 guard !Task.isCancelled, self.playing == channel else { return }
                 // Where it was: the same episode goes on from there; a film or episode that only matched by its place starts over.
-                let sameNumber = current.flatMap { TMDBMatch.episodeNumber($0.name) } != nil || playingEpisodes.count <= 1
+                let sameNumber = keepsPosition || current.flatMap { TMDBMatch.episodeNumber($0.name) } != nil || playingEpisodes.count <= 1
                 PlaybackSession.current?.saveHistory()
                 let next = self.catalogChannel(resolved, video: video, episode: episode, client: client,
                                                resumePosition: sameNumber ? position : nil)

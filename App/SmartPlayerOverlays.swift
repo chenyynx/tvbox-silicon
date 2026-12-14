@@ -49,14 +49,17 @@ struct SmartChoicesView: View {
 }
 
 /// Settings › Smart Source › Test Mode: what smart source knows about this playback (the tier playing and where that
-/// came from, the standby and its tier, the lock) and buttons that act out a stall or a failure through the real move.
+/// came from, the standby and its tier, the lock, how long the last search and probes took) and buttons that act out a
+/// stall or a failure through the real move. Glass like the player's other chips, and folds to one small chip; it
+/// steps aside while a move loads, so the waiting card is the only status then.
 struct SmartDebugOverlay: View {
     let session: PlaybackSession
     @AppStorage(SmartSourceSettings.debugKey) private var debug = false
     @AppStorage(SmartSourceSettings.enabledKey) private var enabled = true
+    @AppStorage("smartSource.debugCollapsed") private var collapsed = false
 
     var body: some View {
-        if debug && enabled {
+        if debug && enabled && SmartPlaybackCenter.shared.switching == nil {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 panel
             }
@@ -69,53 +72,102 @@ struct SmartDebugOverlay: View {
     @ViewBuilder private var panel: some View {
         if let engine = SmartPlaybackCenter.shared.engine {
             let shot = engine.snapshot
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.text("Smart Source Test Mode")).font(.caption.weight(.bold))
-                Text(Self.playingLine(shot)).font(.caption2.monospaced())
-                Text(Self.standbyLine(shot)).font(.caption2.monospaced())
-                Text(Self.lockLine(shot)).font(.caption2.monospaced())
-                HStack(spacing: 8) {
-                    Button(L10n.text("Simulate Stall")) { engine.simulate(.stall) }
-                        .accessibilityIdentifier("player.smartDebug.stall")
-                    Button(L10n.text("Simulate Failure")) { engine.simulate(.failure) }
-                        .accessibilityIdentifier("player.smartDebug.failure")
+            if collapsed {
+                Button { collapsed = false } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "wand.and.stars")
+                        Text(Self.tierText(shot.tier))
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .playerSurface(.regular.interactive(), in: Capsule(), backed: true)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.orange)
                 .buttonStyle(.plain)
+                .foregroundStyle(.white)
+                .accessibilityIdentifier("player.smartDebug.expand")
+            } else {
+                expanded(shot, engine: engine)
             }
-            .padding(10)
-            .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
-            .foregroundStyle(.white)
         } else {
             Text(L10n.text("Smart source isn't active for this video."))
-                .font(.caption2)
-                .padding(8)
-                .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+                .font(.caption)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .playerSurface(.regular, in: Capsule(), backed: true)
                 .foregroundStyle(.white)
         }
     }
 
-    private static func label(_ tier: SmartQuality.Tier) -> String { tier == .unknown ? "?" : tier.label }
-
-    private static func playingLine(_ shot: SmartPlayback.Snapshot) -> String {
-        let tier = label(shot.tier)
-        let basis = String(describing: shot.basis)
-        return L10n.text("Playing: %@", "\(shot.source) · \(tier) (\(basis)) · \(shot.stableSeconds)s")
-    }
-
-    private static func standbyLine(_ shot: SmartPlayback.Snapshot) -> String {
-        guard let name = shot.standby else {
-            let text = shot.ranking ? L10n.text("Looking…") : L10n.text("No standby")
-            return L10n.text("Standby: %@", text)
+    private func expanded(_ shot: SmartPlayback.Snapshot, engine: SmartPlayback) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(L10n.text("Smart Source Test Mode"), systemImage: "wand.and.stars")
+                    .font(.caption.weight(.semibold))
+                Spacer(minLength: 8)
+                Button { collapsed = true } label: { Image(systemName: "chevron.up").font(.caption.weight(.bold)) }
+                    .accessibilityIdentifier("player.smartDebug.collapse")
+            }
+            row(L10n.text("Now Playing"), Self.playingValue(shot))
+            row(L10n.text("Quality From"), Self.basisLabel(shot.basis))
+            row(L10n.text("Standby Source"), Self.standbyValue(shot))
+            row(L10n.text("Quality Lock"), Self.lockValue(shot))
+            if let timings = shot.timings { row(L10n.text("Timing"), timings) }
+            HStack(spacing: 8) {
+                Button(L10n.text("Simulate Stall")) { engine.simulate(.stall) }
+                    .accessibilityIdentifier("player.smartDebug.stall")
+                Button(L10n.text("Simulate Failure")) { engine.simulate(.failure) }
+                    .accessibilityIdentifier("player.smartDebug.failure")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.orange)
+            .padding(.top, 2)
         }
-        let age = shot.standbyAge.map { "\($0)s" } ?? "-"
-        return L10n.text("Standby: %@", "\(name) · \(label(shot.standbyTier)) · \(age)")
+        .buttonStyle(.plain)
+        .padding(12)
+        .frame(width: 250, alignment: .leading)
+        .playerSurface(.regular.interactive(), in: RoundedRectangle(cornerRadius: 16, style: .continuous), backed: true)
+        .foregroundStyle(.white)
     }
 
-    private static func lockLine(_ shot: SmartPlayback.Snapshot) -> String {
+    private func row(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).font(.caption).opacity(0.65).frame(width: 64, alignment: .leading)
+            Text(value).font(.caption.monospacedDigit()).lineLimit(2)
+        }
+    }
+
+    private static func tierText(_ tier: SmartQuality.Tier) -> String {
+        tier == .unknown ? L10n.text("Checking quality…") : tier.label
+    }
+
+    static func basisLabel(_ basis: SmartTierGuess.Basis) -> String {
+        switch basis {
+        case .measured: L10n.text("Measured")
+        case .probed: L10n.text("Stream probe")
+        case .playlist: L10n.text("Playlist")
+        case .fileName: L10n.text("File name")
+        case .name: L10n.text("Line name")
+        case .lineHistory: L10n.text("Line history")
+        case .sourceRecord: L10n.text("Guess")
+        case .none: L10n.text("Unknown")
+        }
+    }
+
+    private static func playingValue(_ shot: SmartPlayback.Snapshot) -> String {
+        let name = SmartSourceLabel.split(shot.source).name
+        return "\(name) · \(tierText(shot.tier))"
+    }
+
+    private static func standbyValue(_ shot: SmartPlayback.Snapshot) -> String {
+        guard let name = shot.standby else { return shot.ranking ? L10n.text("Looking…") : L10n.text("No standby") }
+        let tier = shot.standbyTier == .unknown ? "?" : shot.standbyTier.label
+        return "\(SmartSourceLabel.split(name).name) · \(tier)"
+    }
+
+    private static func lockValue(_ shot: SmartPlayback.Snapshot) -> String {
         let lock = shot.lock.tier.map { $0.label } ?? L10n.text("Automatic")
-        return L10n.text("Lock: %@", "\(lock) · \(shot.switches)/\(SmartSwitchPolicy.maxAutomatic)")
+        let switches = L10n.text("Auto switches %@/%@", String(shot.switches), String(SmartSwitchPolicy.maxAutomatic))
+        return "\(lock) · \(switches)"
     }
 }
 #endif

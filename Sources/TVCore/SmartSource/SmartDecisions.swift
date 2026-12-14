@@ -8,6 +8,8 @@ public enum SmartNoOp: String, Sendable, Equatable {
     case lockSatisfied, lockNotFound, noLock, notShowingPicture, limitReached, driveSource
     /// Anti ping-pong and no downgrade on a stall (`SmartMoveGuard`), and one decision at a time (`SmartMoveGate`).
     case lowerTier, recentlyLeft, userRejected, debounced
+    /// A stall's standby whose tier nobody knows (`SmartMoveGuard`); a doubtful episode (`SmartEpisodeMatch`).
+    case unknownTier, doubtfulEpisode
 }
 
 /// Whether the standby should replace what plays without a failure: the viewer's quality lock, or 先播后升.
@@ -152,14 +154,26 @@ public struct SmartCandidateSearchPlan: Sendable, Equatable {
     public var concurrency: Int
     public var enough: Int
     public var deadline: TimeInterval
+    /// One source's search gets this long; a slow one is left behind rather than waited for.
+    public var perSource: TimeInterval
+    /// Stop once this many copies matched by name (not only decisive ones): a move that needs a copy now reads their
+    /// details and probes them rather than waiting for every source.
+    public var enoughMatches: Int?
+    /// A move is waiting on it: it takes urgent slots (`SmartPluginGate`).
+    public var urgent: Bool
 
-    public init(limit: Int = 40, concurrency: Int = 3, enough: Int = 4, deadline: TimeInterval = 30) {
+    public init(limit: Int = 40, concurrency: Int = 3, enough: Int = 4, deadline: TimeInterval = 30, perSource: TimeInterval = 8,
+                enoughMatches: Int? = nil, urgent: Bool = false) {
         self.limit = limit; self.concurrency = concurrency; self.enough = enough; self.deadline = deadline
+        self.perSource = perSource; self.enoughMatches = enoughMatches; self.urgent = urgent
     }
 
-    /// The background standby search; the viewer asking for a quality looks wider.
+    /// The background standby search; the viewer asking for a quality looks wider; a move with no standby searches
+    /// fast: six at a time, five seconds a source, stopping at a handful of matches (diag4: 28-30 s waiting for all).
     public static let background = SmartCandidateSearchPlan()
     public static let requested = SmartCandidateSearchPlan(limit: 80, concurrency: 4, enough: 8, deadline: 40)
+    public static let urgent = SmartCandidateSearchPlan(limit: 40, concurrency: 8, enough: 3, deadline: 10, perSource: 5,
+                                                        enoughMatches: 6, urgent: true)
 
     public struct Order: Equatable, Sendable {
         public var keys: [String]
@@ -185,7 +199,11 @@ public struct SmartCandidateSearchPlan: Sendable, Equatable {
         return Order(keys: kept.prefix(limit).map(\.key), skippedDrives: drives, skippedCooling: cooling)
     }
 
-    public func shouldStop(decisive: Int) -> Bool { decisive >= enough }
+    public func shouldStop(decisive: Int, matches: Int = 0) -> Bool {
+        if decisive >= enough { return true }
+        if let enoughMatches, matches >= enoughMatches { return true }
+        return false
+    }
 }
 
 /// Next-episode preselect: near the end of an episode the next one's best source is prepared, so it starts there.
@@ -197,5 +215,75 @@ public enum SmartNextEpisode {
     public static func shouldPrepare(position: Double, duration: Double) -> Bool {
         guard duration.isFinite, position.isFinite, duration >= shortest, position > 0 else { return false }
         return duration - position <= lead || position / duration >= 0.9
+    }
+}
+
+/// Keeps smart source's background plugin calls (its search, detail reads and probes) out of the viewer's way: while
+/// the viewer searches, background work waits; and smart source never holds more than `backgroundWidth` (background)
+/// or `urgentWidth` (a move that needs a copy now) of the plugin runtime's slots, which the viewer's own detail and
+/// play calls share (diag4: smart calls filled the interactive lane and the viewer's play waited 14-19 s).
+public final class SmartPluginGate: @unchecked Sendable {
+    public static let shared = SmartPluginGate()
+    public static let backgroundWidth = 1
+    public static let urgentWidth = 3
+    /// After the viewer's search ends, background work waits this long more (they often open a result next).
+    public static let userQuiet: TimeInterval = 8
+
+    private let lock = NSLock()
+    private var running = 0
+    private var userSearches = 0
+    private var userLast = Date.distantPast
+
+    public init() {}
+
+    public func userSearchBegan(now: Date = Date()) { lock.lock(); userSearches += 1; userLast = now; lock.unlock() }
+    public func userSearchEnded(now: Date = Date()) { lock.lock(); userSearches = max(0, userSearches - 1); userLast = now; lock.unlock() }
+    /// The viewer opened a title or an episode: background work steps aside for a moment.
+    public func userActed(now: Date = Date()) { lock.lock(); userLast = now; lock.unlock() }
+
+    /// Whether a call may start now (and takes the slot when it may).
+    public func tryEnter(urgent: Bool, now: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if !urgent, userSearches > 0 || now.timeIntervalSince(userLast) < Self.userQuiet { return false }
+        guard running < (urgent ? Self.urgentWidth : Self.backgroundWidth) else { return false }
+        running += 1
+        return true
+    }
+
+    public func leave() { lock.lock(); running = max(0, running - 1); lock.unlock() }
+
+    public var userBusy: Bool { lock.lock(); defer { lock.unlock() }; return userSearches > 0 || Date().timeIntervalSince(userLast) < Self.userQuiet }
+
+    /// Waits while the viewer searches (background work only).
+    public func waitForUser() async {
+        while userBusy {
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// Runs `work` once a slot is free (polling every quarter second); cancellation gives up the wait.
+    public func run<T>(urgent: Bool, _ work: () async throws -> T) async throws -> T {
+        while !tryEnter(urgent: urgent) {
+            try Task.checkCancellation()
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        defer { leave() }
+        return try await work()
+    }
+}
+
+/// A source's name as the sources list writes it, split into its tag and its name: "「盘」虎斑" is the tag 盘 and the
+/// name 虎斑, so a notice shows the tag as a badge rather than brackets.
+public enum SmartSourceLabel {
+    public static func split(_ name: String) -> (badge: String?, name: String) {
+        let text = name.trimmingCharacters(in: .whitespaces)
+        let pairs: [(Character, Character)] = [("「", "」"), ("【", "】"), ("[", "]"), ("(", ")"), ("（", "）"), ("『", "』")]
+        guard let first = text.first, let pair = pairs.first(where: { $0.0 == first }),
+              let close = text.firstIndex(of: pair.1) else { return (nil, text) }
+        let badge = String(text[text.index(after: text.startIndex)..<close]).trimmingCharacters(in: .whitespaces)
+        let rest = String(text[text.index(after: close)...]).trimmingCharacters(in: .whitespaces)
+        guard !badge.isEmpty, badge.count <= 4, !rest.isEmpty else { return (nil, text) }
+        return (badge, rest)
     }
 }

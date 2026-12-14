@@ -74,7 +74,12 @@ public enum GlobalSearch {
         let eligible = sites.filter { $0.searchable && $0.canBrowse(jarURL: jarURL) && seen.insert($0.id).inserted }
         let began = ContinuousClock.now
         Diagnostics.shared.record(.info, "search", "begin sources=\(eligible.count) plugins=\(eligible.filter { !$0.native }.count) skipped=\(sites.count - eligible.count)")
-        defer { Diagnostics.shared.record(.info, "search", "end elapsed=\(began.duration(to: .now)) cancelled=\(Task.isCancelled)") }
+        // The viewer's search goes first: smart source's background plugin calls wait until it is done.
+        SmartPluginGate.shared.userSearchBegan()
+        defer {
+            SmartPluginGate.shared.userSearchEnded()
+            Diagnostics.shared.record(.info, "search", "end elapsed=\(began.duration(to: .now)) cancelled=\(Task.isCancelled)")
+        }
         #if os(iOS) || os(tvOS) || os(macOS)
         // Each runtime has its own lane, so slow JVM searches never hold up the cheaper sources. Each lane's width is
         // the viewer's to set (`SearchWidths`): script sources wait on their sites, not the CPU, and ask 20 at a time;
