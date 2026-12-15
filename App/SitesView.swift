@@ -4697,8 +4697,6 @@ struct VideoDetailView: View {
             if !fullScreen {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: playerHeight)
-                    // Smart source's test panel, under the picture rather than over its controls.
-                    SmartDebugStrip()
                     ScrollView { watchDetails.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 24) }
                         .scrollIndicators(.never)
                         #if DEBUG
@@ -4886,7 +4884,11 @@ struct VideoDetailView: View {
                         Text(watchFacts).font(.footnote).foregroundStyle(.secondary).lineLimit(2).contentTransition(.opacity)
                     }
                     if !ratingValues.isEmpty { RatingBadgeRow(values: ratingValues, size: 14).transition(.opacity) }
-                    mediaBadgeRow()
+                    // Smart source's test mode: one more outlined badge at the row's end ("● 热备 夸克").
+                    HStack(spacing: MediaBadgeMetrics.header * 0.4) {
+                        mediaBadgeRow()
+                        SmartStatusBadge()
+                    }
                 }
                 sourceExtras
                 // Once the details are in, even with no episodes: the heart and Change Source need none (#5490).

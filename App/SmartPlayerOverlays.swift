@@ -9,38 +9,48 @@ struct SmartChoicesView: View {
     private var center: SmartPlaybackCenter { .shared }
 
     var body: some View {
-        if let choices = center.choices {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(choices.prompt).font(.subheadline.weight(.semibold))
-                ForEach(choices.candidates) { candidate in
-                    row(candidate)
-                }
-                Button(L10n.text("Cancel")) { center.choices = nil }
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                    .accessibilityIdentifier("player.smartChoices.cancel")
+        // Nothing over the picture: a plain list in a sheet.
+        Color.clear.frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .sheet(isPresented: Binding(get: { center.choices != nil }, set: { if !$0 { center.choices = nil } })) {
+                if let choices = center.choices { list(choices) }
             }
-            .buttonStyle(.plain)
-            .padding(14)
-            .frame(maxWidth: 360, alignment: .leading)
-            .playerSurface(.regular.interactive(), in: RoundedRectangle(cornerRadius: 16), backed: true)
-            .foregroundStyle(.white)
-            .padding(.leading, 20).padding(.top, 110)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .transition(.opacity)
-            .accessibilityIdentifier("player.smartChoices")
-        }
     }
 
-    private func row(_ candidate: SourceTitleMatch.Candidate) -> some View {
-        let note: String? = center.choices?.notes[candidate.id]
+    private func list(_ choices: SmartPlaybackCenter.Choices) -> some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(choices.candidates) { candidate in
+                        row(candidate, note: choices.notes[candidate.id])
+                    }
+                } footer: {
+                    Text(choices.prompt)
+                }
+            }
+            .navigationTitle(L10n.text("Smart Source"))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.text("Cancel")) { center.choices = nil }
+                        .accessibilityIdentifier("player.smartChoices.cancel")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("player.smartChoices")
+    }
+
+    private func row(_ candidate: SourceTitleMatch.Candidate, note: String?) -> some View {
         let detail: String = note ?? [candidate.video.name, candidate.video.remarks].filter { !$0.isEmpty }.joined(separator: " · ")
         return Button {
             center.engine?.choose(candidate)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(candidate.site.name).font(.subheadline).lineLimit(1)
-                if !detail.isEmpty { Text(detail).font(.caption).opacity(0.75).lineLimit(1) }
+                Text(SmartSourceLabel.split(candidate.site.name).name).foregroundStyle(.primary).lineLimit(1)
+                if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -169,86 +179,6 @@ struct SmartDebugOverlay: View {
         let lock = shot.lock.tier.map { $0.label } ?? L10n.text("Automatic")
         let switches = L10n.text("Auto switches %@/%@", String(shot.switches), String(SmartSwitchPolicy.maxAutomatic))
         return "\(lock) · \(switches)"
-    }
-}
-/// Settings › Smart Source › Test Mode on the iPhone watch page: a thin bar under the player, above the title, so it
-/// covers none of the picture or its controls. Folded it is one line ("虎斑 · 4K · 备用：XX · 4K"); a tap opens the
-/// details and the buttons that act out a stall or a failure. Not shown in Full Screen (the page hides it).
-struct SmartDebugStrip: View {
-    @AppStorage(SmartSourceSettings.debugKey) private var debug = false
-    @AppStorage(SmartSourceSettings.enabledKey) private var enabled = true
-    @State private var open = false
-
-    var body: some View {
-        if debug && enabled {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                content
-            }
-            .accessibilityIdentifier("player.smartDebugStrip")
-        }
-    }
-
-    @ViewBuilder private var content: some View {
-        if let engine = SmartPlaybackCenter.shared.engine {
-            let shot = engine.snapshot
-            VStack(alignment: .leading, spacing: 6) {
-                Button { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "wand.and.stars").font(.caption2)
-                        Text(Self.line(shot)).font(.caption.monospacedDigit()).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold))
-                    }
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("player.smartDebugStrip.toggle")
-                if open {
-                    detail(SmartDebugOverlay.basisLabel(shot.basis), L10n.text("Quality From"))
-                    if let timings = shot.timings { detail(timings, L10n.text("Timing")) }
-                    detail(Self.lock(shot), L10n.text("Quality Lock"))
-                    HStack(spacing: 16) {
-                        Button(L10n.text("Simulate Stall")) { engine.simulate(.stall) }
-                            .accessibilityIdentifier("player.smartDebug.stall")
-                        Button(L10n.text("Simulate Failure")) { engine.simulate(.failure) }
-                            .accessibilityIdentifier("player.smartDebug.failure")
-                    }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderless)
-                    .tint(.orange)
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.bar)
-        }
-    }
-
-    private func detail(_ value: String, _ label: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).font(.caption2).foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
-            Text(value).font(.caption2.monospacedDigit()).lineLimit(2)
-        }
-    }
-
-    /// "虎斑 · 4K · 备用：XX · 4K"
-    static func line(_ shot: SmartPlayback.Snapshot) -> String {
-        let name = SmartSourceLabel.split(shot.source).name
-        let tier = shot.tier == .unknown ? L10n.text("Checking quality…") : shot.tier.label
-        let standby: String
-        if let other = shot.standby {
-            let otherTier = shot.standbyTier == .unknown ? "?" : shot.standbyTier.label
-            standby = L10n.text("Standby: %@", "\(SmartSourceLabel.split(other).name) · \(otherTier)")
-        } else {
-            standby = shot.ranking ? L10n.text("Looking…") : L10n.text("No standby")
-        }
-        return "\(name) · \(tier) · \(standby)"
-    }
-
-    private static func lock(_ shot: SmartPlayback.Snapshot) -> String {
-        let lock = shot.lock.tier.map { $0.label } ?? L10n.text("Automatic")
-        return "\(lock) · " + L10n.text("Auto switches %@/%@", String(shot.switches), String(SmartSwitchPolicy.maxAutomatic))
     }
 }
 #endif

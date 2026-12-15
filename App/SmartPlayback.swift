@@ -58,6 +58,30 @@ struct SmartPreparedCopy: Sendable {
         var notes: [String: String] = [:]
     }
 
+    /// The title's story for the test sheet (`SmartSourceSheet`): its start, then each move.
+    struct TimelineEvent: Identifiable, Equatable {
+        enum Kind: Equatable { case start, move }
+        let id = UUID()
+        let kind: Kind
+        let at: Date
+        let title: String
+        let detail: String
+    }
+    var timeline: [TimelineEvent] = []
+    @ObservationIgnored var timelineScope: String?
+    /// The move under way, for its timeline entry once the picture shows: from, to, and what set it off.
+    @ObservationIgnored var pendingMove: (from: String, to: String, trigger: String)?
+    /// The last ranking: copies found, and how many were sure enough to move to by themselves.
+    var lastCounts: (candidates: Int, automatic: Int)?
+    /// Why there is no standby, in words, when there is none.
+    var standbyNote: String?
+
+    func beginTimeline(scope: String) {
+        guard timelineScope != scope else { return }
+        timelineScope = scope
+        timeline = []; lastCounts = nil; standbyNote = nil
+    }
+
     private(set) var engine: SmartPlayback?
     var notice: Notice?
     var choices: Choices?
@@ -175,11 +199,11 @@ struct SmartPreparedCopy: Sendable {
     /// source's other lines' to start (`SmartFailureOwner`).
     var moveInFlight: Bool { engine?.moveInFlight ?? false }
 
-    func show(_ text: String, undo: Bool, switched: Switched? = nil) {
+    func show(_ text: String, undo: Bool, switched: Switched? = nil, seconds: Double = 8) {
         notice = Notice(text: text, canUndo: undo, switched: switched)
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self else { return }
             self.notice = nil
         }
@@ -251,6 +275,8 @@ struct SmartPreparedCopy: Sendable {
         var stableSeconds: Int
         var ranking: Bool
         var timings: String? = nil
+        /// The standby's play address is resolved and fresh: a move plays it at once (热备已预连).
+        var standbyReady = false
     }
 
     let store: Store
@@ -370,6 +396,7 @@ struct SmartPreparedCopy: Sendable {
     }
 
     func start(landed: Bool) {
+        if let scope = SmartPlaybackCenter.titleKey(channel) { center.beginTimeline(scope: scope + "\u{1F}" + (channel.historyContext?.episodeID ?? "")) }
         var episode = state
         episode.policy.started(at: Date())
         state = episode
@@ -440,12 +467,30 @@ struct SmartPreparedCopy: Sendable {
             var switched = landing.switched
             if shownTier != .unknown { switched?.tier = shownTier.label }
             center.switching = nil
-            center.show(landing.text, undo: true, switched: switched)
+            // "已切换到 夸克 · 4K", two seconds, then gone: nothing else stays over the picture.
+            center.show(landing.text, undo: false, switched: switched, seconds: 2)
+            let pause: Double? = landing.decided.map { Date().timeIntervalSince($0) }
+            if let move = center.pendingMove {
+                var parts: [String] = [move.from + " → " + move.to]
+                if let pause { parts.append(L10n.text("Paused %@ s", String(format: "%.1f", pause))) }
+                parts.append(move.trigger)
+                center.timeline.append(.init(kind: .move, at: Date(), title: L10n.text("Switched at %@", Date().formatted(date: .omitted, time: .shortened)),
+                                             detail: parts.joined(separator: " · ")))
+                center.pendingMove = nil
+            }
             if let decided = landing.decided {
                 let total = Date().timeIntervalSince(decided)
                 log("timing move total=\(Int(total * 1000))ms (decided to picture)")
                 center.timings = [center.timings, String(format: "open→picture %.1fs", total)].compactMap { $0 }.joined(separator: " · ")
             }
+        }
+        if landing == nil, !center.timeline.contains(where: { $0.kind == .start }) {
+            let name = SmartSourceLabel.split(channel.historyContext?.sourceName ?? "-").name
+            var parts: [String] = [name]
+            let tier = currentGuess.tier
+            if tier != .unknown { parts.append(currentGuess.basis == .measured ? L10n.text("Measured %@", tier.label) : tier.label) }
+            if seconds.isFinite { parts.append(L10n.text("Starts in %@ s", String(format: "%.1f", seconds))) }
+            center.timeline.append(.init(kind: .start, at: Date(), title: L10n.text("Started"), detail: parts.joined(separator: " · ")))
         }
         // 热备: the standby is looked for from the first picture, not after 30 s of stable playback.
         if !backgroundStarted {
@@ -923,6 +968,7 @@ struct SmartPreparedCopy: Sendable {
         let result = SmartPicker.rank(smart, mode: SmartSourceSettings.mode(), choice: lockNow, bandwidth: lastSpeed)
         rankedLock = lockNow
         rankedWide = wide
+        center.lastCounts = (list.count, scored.count)
         log("rank end candidates=\(list.count) automatic=\(scored.count) nameOnly=\(nameOnly.count) drives=\(drives) asked=\(asked.count) probed=\(answered.count) tiers=\(Self.tierSummary(smart)) lockUnavailable=\(result.lockUnavailable)")
         // Only a probed copy stands by: one that answered nothing yet may not play either.
         guard !Task.isCancelled, isCurrent else { return }
@@ -949,6 +995,7 @@ struct SmartPreparedCopy: Sendable {
             let why: String
             if scored.isEmpty { why = "no automatic match" } else if answered.isEmpty { why = "no candidate answered a probe (asked \(asked.count))" } else if belowFloor > 0 { why = "\(belowFloor) below the playing tier" } else { why = "none ranked" }
             log("standby none: \(why)")
+            center.standbyNote = scored.isEmpty || belowFloor > 0 ? L10n.text("No standby as sharp") : L10n.text("No standby answered")
             standbys = []; SmartStitch.shared.clear()
             // The cached (or fast) list gave nothing: ask more sources once for this title, rather than re-ranking the
             // same few copies on every stall.
@@ -962,6 +1009,7 @@ struct SmartPreparedCopy: Sendable {
             return
         }
         noStandbyBackoff.clear()
+        center.standbyNote = nil
         standbys = chosen
         let candidate = first.candidate
         let probe = first.probe
@@ -1392,6 +1440,15 @@ struct SmartPreparedCopy: Sendable {
         flush()
         // The waiting card says where it goes; one notice with Undo once the picture shows (tier only when measured).
         center.beginHandoff(root: root, to: standby.candidate, text: text, tier: standby.measuredLabel, resume: mapped, decided: decided)
+        let trigger: String
+        switch why {
+        case "preStall": trigger = L10n.text("Before the stall")
+        case SmartSwitchPolicy.Reason.failed.rawValue: trigger = L10n.text("Failed")
+        case SmartSwitchPolicy.Reason.stalls.rawValue, SmartSwitchPolicy.Reason.longStall.rawValue: trigger = L10n.text("Stalled")
+        case SmartSwitchPolicy.Reason.slowDownload.rawValue: trigger = L10n.text("Too slow")
+        default: trigger = L10n.text("Sharper")
+        }
+        center.pendingMove = (SmartSourceLabel.split(catalog.client.site.name).name, SmartSourceLabel.split(standby.candidate.site.name).name, trigger)
         // 卡前切: no waiting card over a picture that is still playing; the small notice comes once the new one shows.
         if quiet { center.switching = nil }
         // The hot standby's play address, resolved by its probe, while still fresh: played at once, no plugin call.
@@ -1601,7 +1658,8 @@ struct SmartPreparedCopy: Sendable {
         return Snapshot(source: channel.historyContext?.sourceName ?? "-", tier: guess.tier, basis: guess.basis,
                         standby: standby?.candidate.site.name, standbyTier: standby?.tier ?? .unknown, standbyAge: age,
                         lock: lock, switches: state.policy.switches, stableSeconds: stableSeconds, ranking: ranking != nil,
-                        timings: center.timings)
+                        timings: center.timings,
+                        standbyReady: standby.map { hot in hot.prepared.map { !SmartStandbyAge.isStale(preparedAt: $0.at, now: Date()) } ?? false } ?? false)
     }
 }
 
@@ -1627,7 +1685,7 @@ struct SmartSwitchNoticeView: View {
                 }
                 if notice.canUndo, center.engine?.canUndo == true {
                     Button(L10n.text("Undo")) { center.engine?.undo() }
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Brand.accent)
                         .accessibilityIdentifier("player.smartNotice.undo")
                 }
             }
@@ -1698,7 +1756,7 @@ struct SmartQualityItems: View {
             .accessibilityIdentifier("player.smartQuality")
             .onAppear { choice = SmartPlaybackCenter.titleKey(channel).map { SmartQualityLock.choice(for: $0) } ?? .automatic }
             // 智能选源 in the player's menu: its test panel (under the picture on the watch page).
-            Toggle(isOn: $testMode) { Label(L10n.text("Smart Source Test Mode"), systemImage: "wand.and.stars") }
+            Toggle(isOn: $testMode) { Label(L10n.text("Smart Source Test Mode"), menuIcon: "wand.and.stars") }
                 .accessibilityIdentifier("player.smartTestMode")
         }
     }

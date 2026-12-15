@@ -294,7 +294,7 @@ struct PlaybackView: View {
             #if os(macOS)
             SmartDebugOverlay(session: session)
             #endif
-            // iPhone and iPad: the test panel sits under the watch page's player (`SmartDebugStrip`), never over the
+            // iPhone and iPad: the test badge sits in the watch page's media badge row (`SmartStatusBadge`), never over the
             // picture or its controls, and not in Full Screen.
             #endif
             #if DEBUG

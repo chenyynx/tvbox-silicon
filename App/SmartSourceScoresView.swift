@@ -44,7 +44,7 @@ struct SmartSourceScoresView: View {
                                     .accessibilityIdentifier("sourceScores.learningRow")
                             }
                         } label: {
-                            Text(L10n.text("To Learn: %@ sources", String(learning.count)))
+                            Text(L10n.text("To Learn: %@", String(learning.count)))
                                 .foregroundStyle(.primary)
                         }
                         .accessibilityIdentifier("sourceScores.learning")
@@ -74,11 +74,17 @@ struct SmartSourceScoresView: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(L10n.text("%@ sources learned", String(entries.count))).font(.headline)
             HStack(spacing: 8) {
-                SmartScoreChip(text: L10n.text("Reliable %@", String(reliable)), tint: .green)
-                SmartScoreChip(text: L10n.text("Fair %@", String(fair)), tint: .orange)
-                SmartScoreChip(text: L10n.text("Poor %@", String(poor)), tint: .red)
-                SmartScoreChip(text: L10n.text("Learning %@", String(learning)), tint: .secondary)
+                #if os(iOS)
+                SmartOutlineChip(text: L10n.text("Reliable %@", String(reliable)), dot: .green)
+                SmartOutlineChip(text: L10n.text("Fair %@", String(fair)), dot: .orange)
+                SmartOutlineChip(text: L10n.text("Poor %@", String(poor)), dot: .red)
+                SmartOutlineChip(text: L10n.text("Learning %@", String(learning)), dot: .gray)
+                #else
+                Text([L10n.text("Reliable %@", String(reliable)), L10n.text("Fair %@", String(fair)), L10n.text("Poor %@", String(poor)),
+                      L10n.text("Learning %@", String(learning))].joined(separator: " · ")).foregroundStyle(.secondary)
+                #endif
             }
+            .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("sourceScores.summary")
@@ -120,13 +126,30 @@ struct SmartSourceScoreEntry: Identifiable {
 
     var lastReason: SmartFailureReason? { record.failureNotes?.last?.reason }
 
-    /// What it showed and how it played, in words: "实测 4K · 起播 3.2 秒 · 成功 96%".
+    var bandTitle: String {
+        switch band {
+        case .reliable: L10n.text("Reliable")
+        case .fair: L10n.text("Fair")
+        case .poor: L10n.text("Poor")
+        case .learning: L10n.text("Learning")
+        }
+    }
+
+    /// The dot colour, as on the watch page's smart source badge.
+    var dot: Color {
+        switch band { case .reliable: .green; case .fair: .orange; case .poor: .red; case .learning: .gray }
+    }
+
+    /// What it showed and how it played, in words: "4K · 起播 8.2s · 成功 12/13".
     var facts: String {
         var parts: [String] = []
-        if let tier = measuredTier { parts.append(L10n.text("Measured %@", tier.label)) }
+        if let tier = measuredTier { parts.append(tier.label) }
         if let start = profile.averageStart { parts.append(L10n.text("Starts in %@ s", String(format: "%.1f", start))) }
-        if let rate = profile.successRate { parts.append(L10n.text("Plays %@%%", String(Int((rate * 100).rounded())))) }
-        if let stalls = profile.stallsPerHour { parts.append(L10n.text("%@ stalls/h", String(format: "%.1f", stalls))) }
+        if profile.requests >= 0.5 {
+            let asked = Int(profile.requests.rounded())
+            let played = min(asked, max(0, Int((profile.requests - profile.failures).rounded())))
+            parts.append(L10n.text("Succeeded %@/%@", String(played), String(asked)))
+        }
         return parts.isEmpty ? L10n.text("Not measured yet") : parts.joined(separator: " · ")
     }
 
@@ -162,45 +185,48 @@ struct SmartSourceScoreEntry: Identifiable {
     }
 }
 
-/// A source with data: a coloured score ring, its name, and in words what it showed and how it played
-/// ("实测 4K · 起播 3.2 秒 · 成功 96%").
+/// A source's row: its name, its standing as an outlined chip on the right (可靠/一般/较差/待了解, the watch page's dot
+/// colours), and in words what it showed and how it played ("4K · 起播 8.2s · 成功 12/13").
 struct SmartSourceScoreRow: View {
     let entry: SmartSourceScoreEntry
 
     var body: some View {
         let label = SmartSourceLabel.split(entry.site.name)
-        HStack(spacing: 12) {
-            SmartScoreRing(score: entry.score.total, tint: entry.tint, size: 36)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     if let badge = label.badge { SmartSourceBadge(text: badge, onPicture: false) }
                     else if entry.isDrive { SmartSourceBadge(text: L10n.text("Drive Badge"), onPicture: false) }
-                    Text(label.name).font(.body).lineLimit(1)
+                    Text(label.name).foregroundStyle(.primary).lineLimit(1)
                 }
-                Text(entry.facts).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(entry.facts).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 if let until = entry.coolingUntil {
-                    Text(SmartScoreText.cooling(until: until, reason: entry.lastReason)).font(.caption).foregroundStyle(.orange).lineLimit(1)
+                    Text(SmartScoreText.cooling(until: until, reason: entry.lastReason)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            #if os(iOS)
+            SmartOutlineChip(text: entry.bandTitle, dot: entry.dot, size: MediaBadgeMetrics.header).foregroundStyle(.secondary)
+            #else
+            Text(entry.bandTitle).foregroundStyle(.secondary)
+            #endif
         }
-        .padding(.vertical, 2)
         .contentShape(Rectangle())
     }
 }
 
-/// A source still being learned: its name and whatever little is known, no ring.
+/// A source still being learned: its name, and its facts when it has any.
 struct SmartSourceLearningRow: View {
     let entry: SmartSourceScoreEntry
 
     var body: some View {
-        let label = SmartSourceLabel.split(entry.site.name)
-        HStack(spacing: 6) {
-            if let badge = label.badge { SmartSourceBadge(text: badge, onPicture: false) }
-            Text(label.name).lineLimit(1)
-            Spacer(minLength: 8)
-            if let tier = entry.measuredTier { Text(L10n.text("Measured %@", tier.label)).font(.caption).foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(SmartSourceLabel.split(entry.site.name).name).foregroundStyle(.primary).lineLimit(1)
+            if entry.facts != L10n.text("Not measured yet") {
+                Text(entry.facts).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
