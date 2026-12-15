@@ -91,14 +91,15 @@ final class SmartSourceRound4Tests: XCTestCase {
         XCTAssertEqual(check(.fhd1080, .unknown), .unknownTier)
         XCTAssertNil(check(.unknown, .unknown), "nothing known on either side, no lock: a stall may try")
         XCTAssertEqual(check(.unknown, .hd720, lock: .uhd4k), .lowerTier)
-        // A failure (no picture) may go anywhere.
-        XCTAssertNil(SmartMoveGuard.check(.failure, playing: .uhd4k, candidate: .hd720, leftAt: nil, rejectedAt: nil, now: now, lock: .uhd4k))
+        // 画质铁律 (round 5): not even a failure goes lower.
+        XCTAssertEqual(SmartMoveGuard.check(.failure, playing: .uhd4k, candidate: .hd720, leftAt: nil, rejectedAt: nil, now: now, lock: .uhd4k), .lowerTier)
+        XCTAssertNil(SmartMoveGuard.check(.failure, playing: .uhd4k, candidate: .uhd4k, leftAt: nil, rejectedAt: nil, now: now, lock: nil))
     }
 
-    func testAFailureTriesSameOrHigherThenUnknownThenLower() {
+    func testAFailureTriesOnlySameOrHigher() {
         let tiers: [SmartQuality.Tier] = [.fhd1080, .unknown, .hd720, .uhd4k, .unknown, .qhd2k]
-        XCTAssertEqual(SmartMoveGuard.failureOrder(tiers, playing: .uhd4k, lock: .uhd4k), [3, 1, 4, 5, 0, 2])
-        XCTAssertEqual(SmartMoveGuard.failureOrder(tiers, playing: .fhd1080, lock: nil), [0, 3, 5, 1, 4, 2])
+        XCTAssertEqual(SmartMoveGuard.failureOrder(tiers, playing: .uhd4k, lock: .uhd4k), [3])
+        XCTAssertEqual(SmartMoveGuard.failureOrder(tiers, playing: .fhd1080, lock: nil), [0, 3, 5])
         XCTAssertEqual(SmartMoveGuard.failureOrder(tiers, playing: .unknown, lock: nil), Array(tiers.indices))
     }
 

@@ -672,6 +672,8 @@ public struct CatalogClient: Sendable {
     }
     /// A search (`query`) or one page of a category, narrowed by the category's filter `choices` (key to value).
     public func list(category: String?, query: String, page: Int, filters choices: [String: String] = [:]) async throws -> CatalogPage {
+        // Browsing a category is the viewer's; smart source's searches carry `smartCall`.
+        if !SmartPluginGate.smartCall, query.isEmpty { SmartPluginGate.shared.userActed() }
         var params = ["pg": String(page)]
         if !query.isEmpty { params["wd"] = query; params["quick"] = "false" }
         else {
@@ -698,6 +700,7 @@ public struct CatalogClient: Sendable {
         }
     }
     public func detail(_ id: String, cached: Bool = false) async throws -> Video {
+        if !SmartPluginGate.smartCall { SmartPluginGate.shared.userActed() }
         let scope = EpisodeSkipSettings.scope(origin: origin, source: site.sourceKey, video: id)
         if cached, let data = MediaCache.shared.data(for: "detail", kind: .catalog, scope: scope),
            let video = try? JSONDecoder().decode(Video.self, from: data), video.id == id { return video }
@@ -741,6 +744,7 @@ public struct CatalogClient: Sendable {
     }
 
     public func playback(_ episode: Episode) async throws -> Channel {
+        if !SmartPluginGate.smartCall { SmartPluginGate.shared.userActed() }
         let plan = try await preparePlayback(episode)
         // Keep the quality picked for this source across episodes: the next episode re-prepares its own choices,
         // so always taking choices[0] dropped the viewer's pick (#2806). A source with no pick of its own plays the

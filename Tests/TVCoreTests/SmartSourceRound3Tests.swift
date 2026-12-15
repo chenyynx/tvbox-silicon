@@ -99,8 +99,9 @@ final class SmartSourceRound3Tests: XCTestCase {
         let now = Date()
         // mino 1080P stalls: hanxiaoquan 720P is not moved to.
         XCTAssertEqual(SmartMoveGuard.check(.stall, playing: .fhd1080, candidate: .hd720, leftAt: nil, rejectedAt: nil, now: now), .lowerTier)
-        // A failure goes anywhere that plays.
-        XCTAssertNil(SmartMoveGuard.check(.failure, playing: .fhd1080, candidate: .hd720, leftAt: now, rejectedAt: now, now: now))
+        // A failure ignores ping-pong, but (round 5, 画质铁律) never goes lower.
+        XCTAssertEqual(SmartMoveGuard.check(.failure, playing: .fhd1080, candidate: .hd720, leftAt: now, rejectedAt: now, now: now), .lowerTier)
+        XCTAssertNil(SmartMoveGuard.check(.failure, playing: .fhd1080, candidate: .fhd1080, leftAt: now, rejectedAt: now, now: now))
         XCTAssertNil(SmartMoveGuard.check(.stall, playing: .fhd1080, candidate: .fhd1080, leftAt: nil, rejectedAt: nil, now: now))
         // Round 4: a stall no longer gambles on a copy of unknown tier when what plays is known.
         XCTAssertEqual(SmartMoveGuard.check(.stall, playing: .fhd1080, candidate: .unknown, leftAt: nil, rejectedAt: nil, now: now), .unknownTier)

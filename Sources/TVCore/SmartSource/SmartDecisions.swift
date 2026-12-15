@@ -161,19 +161,26 @@ public struct SmartCandidateSearchPlan: Sendable, Equatable {
     public var enoughMatches: Int?
     /// A move is waiting on it: it takes urgent slots (`SmartPluginGate`).
     public var urgent: Bool
+    /// Drives (百度/夸克/AList…) are asked too: their 4K originals are often the only copy as sharp as what plays.
+    public var includeDrives: Bool
 
     public init(limit: Int = 40, concurrency: Int = 3, enough: Int = 4, deadline: TimeInterval = 30, perSource: TimeInterval = 8,
-                enoughMatches: Int? = nil, urgent: Bool = false) {
+                enoughMatches: Int? = nil, urgent: Bool = false, includeDrives: Bool = false) {
         self.limit = limit; self.concurrency = concurrency; self.enough = enough; self.deadline = deadline
-        self.perSource = perSource; self.enoughMatches = enoughMatches; self.urgent = urgent
+        self.perSource = perSource; self.enoughMatches = enoughMatches; self.urgent = urgent; self.includeDrives = includeDrives
     }
 
     /// The background standby search; the viewer asking for a quality looks wider; a move with no standby searches
     /// fast: six at a time, five seconds a source, stopping at a handful of matches (diag4: 28-30 s waiting for all).
-    public static let background = SmartCandidateSearchPlan()
-    public static let requested = SmartCandidateSearchPlan(limit: 80, concurrency: 4, enough: 8, deadline: 40)
+    /// The hot standby's search, from the first picture: drives included, done within 20 s.
+    public static let background = SmartCandidateSearchPlan(limit: 50, concurrency: 3, enough: 4, deadline: 20, perSource: 6,
+                                                            includeDrives: true)
+    /// Wider, for a quality asked for or a list that gave nothing: 12 s in all, 5 s a source, stopping at 3 sure copies
+    /// (diag5: 40 s for 80 sources).
+    public static let requested = SmartCandidateSearchPlan(limit: 80, concurrency: 8, enough: 3, deadline: 12, perSource: 5,
+                                                           includeDrives: true)
     public static let urgent = SmartCandidateSearchPlan(limit: 40, concurrency: 8, enough: 3, deadline: 10, perSource: 5,
-                                                        enoughMatches: 6, urgent: true)
+                                                        enoughMatches: 6, urgent: true, includeDrives: true)
 
     public struct Order: Equatable, Sendable {
         public var keys: [String]
@@ -186,7 +193,7 @@ public struct SmartCandidateSearchPlan: Sendable, Equatable {
         var drives = 0, cooling = 0
         var kept: [Source] = []
         for source in sources {
-            if source.isDrive { drives += 1; continue }
+            if source.isDrive && !includeDrives { drives += 1; continue }
             if source.coolingDown { cooling += 1; continue }
             kept.append(source)
         }
@@ -225,7 +232,11 @@ public enum SmartNextEpisode {
 public final class SmartPluginGate: @unchecked Sendable {
     public static let shared = SmartPluginGate()
     public static let backgroundWidth = 1
-    public static let urgentWidth = 3
+    /// The plugin runtime has two interactive slots: a move never takes both while the viewer is using the app.
+    public static let urgentWidth = 2
+    /// Marks smart source's own plugin calls, so a catalog call without it reads as the viewer acting
+    /// (`CatalogClient` calls `userActed`), and background work steps aside (diag5: rejected busy ×38).
+    @TaskLocal public static var smartCall = false
     /// After the viewer's search ends, background work waits this long more (they often open a result next).
     public static let userQuiet: TimeInterval = 8
 
@@ -244,8 +255,11 @@ public final class SmartPluginGate: @unchecked Sendable {
     /// Whether a call may start now (and takes the slot when it may).
     public func tryEnter(urgent: Bool, now: Date = Date()) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if !urgent, userSearches > 0 || now.timeIntervalSince(userLast) < Self.userQuiet { return false }
-        guard running < (urgent ? Self.urgentWidth : Self.backgroundWidth) else { return false }
+        let busy = userSearches > 0 || now.timeIntervalSince(userLast) < Self.userQuiet
+        if !urgent, busy { return false }
+        // The viewer is opening something: a move keeps one slot, the other is theirs.
+        let width = urgent ? (busy ? 1 : Self.urgentWidth) : Self.backgroundWidth
+        guard running < width else { return false }
         running += 1
         return true
     }
@@ -269,7 +283,7 @@ public final class SmartPluginGate: @unchecked Sendable {
             try await Task.sleep(for: .milliseconds(250))
         }
         defer { leave() }
-        return try await work()
+        return try await Self.$smartCall.withValue(true) { try await work() }
     }
 }
 

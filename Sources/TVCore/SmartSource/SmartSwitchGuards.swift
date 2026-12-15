@@ -144,6 +144,9 @@ public enum SmartEligibility {
         case identity, nameYear, nameEpisodes
         /// Name only: episodes not read yet, the lists disagree, or a film with no year to tell remakes apart.
         case needsEpisodes, episodeMismatch, filmNoYear
+        /// A film with no year whose length (probed or declared) is within `SmartDuration.tolerance` of the one playing:
+        /// automatic. One whose length is far off: another cut or another film, name only.
+        case nameDuration, durationMismatch
         /// Another work.
         case doubanMismatch, seasonMismatch, yearMismatch
     }
@@ -164,10 +167,13 @@ public enum SmartEligibility {
         public var theirEpisodeCounts: [Int]?
         /// Their list holds the playing episode's number; nil when either side doesn't number its episodes.
         public var hasCurrentEpisode: Bool?
+        /// Whether their length agrees with the playing film's (`SmartDuration.agree`); nil when either is unknown.
+        public var durationsAgree: Bool?
 
         public init(myDouban: String? = nil, theirDouban: String? = nil, mySeason: Int? = nil, theirSeason: Int? = nil,
                     laterSeason: Int? = nil, year: YearFit = .unknown, myEpisodeCount: Int = 0,
-                    theirEpisodeCounts: [Int]? = nil, hasCurrentEpisode: Bool? = nil) {
+                    theirEpisodeCounts: [Int]? = nil, hasCurrentEpisode: Bool? = nil, durationsAgree: Bool? = nil) {
+            self.durationsAgree = durationsAgree
             self.myDouban = myDouban?.nilIfBlank; self.theirDouban = theirDouban?.nilIfBlank
             self.mySeason = mySeason; self.theirSeason = theirSeason; self.laterSeason = laterSeason; self.year = year
             self.myEpisodeCount = myEpisodeCount; self.theirEpisodeCounts = theirEpisodeCounts
@@ -187,6 +193,11 @@ public enum SmartEligibility {
         // Their copy doesn't have the episode playing (a show still updating): nothing to move to.
         if input.hasCurrentEpisode == false { return (.nameOnly, .episodeMismatch) }
         if year == .same { return (.nameYear, .nameYear) }
+        // A film (one feature here) with no year to tell: the same length says the same film, a far one says not.
+        if input.myEpisodeCount <= 1, let agree = input.durationsAgree {
+            if !agree { return (.nameOnly, .durationMismatch) }
+            if input.theirEpisodeCounts.map({ $0.allSatisfy { $0 <= 1 } }) ?? true { return (.nameYear, .nameDuration) }
+        }
         guard let counts = input.theirEpisodeCounts else { return (.nameOnly, .needsEpisodes) }
         // A film's name alone: remakes and same-named films share it.
         if input.myEpisodeCount <= 1 { return (.nameOnly, .filmNoYear) }
@@ -253,6 +264,11 @@ public enum SmartMoveGuard {
     /// a lock a stall also never moves below the locked tier unless what plays is below it already.
     public static func check(_ kind: Kind, playing: SmartQuality.Tier, candidate: SmartQuality.Tier,
                              leftAt: Date?, rejectedAt: Date?, now: Date, lock: SmartQuality.Tier? = nil) -> SmartNoOp? {
+        // The picture floor (Docs/smart-source.md, 画质铁律): no move of any kind goes to a copy known to be lower than
+        // what plays (or the lock), nor to one whose tier nobody knows while what plays is known.
+        if let floor = SmartQualityFloor.floor(playing: playing, lock: lock), !SmartQualityFloor.allows(candidate, floor: floor) {
+            return candidate == .unknown ? .unknownTier : .lowerTier
+        }
         if kind == .failure { return nil }
         if let rejectedAt, now.timeIntervalSince(rejectedAt) < rejected { return .userRejected }
         if let leftAt, now.timeIntervalSince(leftAt) < recentlyLeft { return .recentlyLeft }
@@ -269,12 +285,83 @@ public enum SmartMoveGuard {
     /// ranking's order kept within each group. Indices into `tiers`.
     public static func failureOrder(_ tiers: [SmartQuality.Tier], playing: SmartQuality.Tier, lock: SmartQuality.Tier?) -> [Int] {
         guard let wanted = lock ?? (playing == .unknown ? nil : playing) else { return Array(tiers.indices) }
-        let same = tiers.indices.filter { tiers[$0] != .unknown && tiers[$0] >= wanted }
-        let unknown = tiers.indices.filter { tiers[$0] == .unknown }
-        let lower = tiers.indices.filter { tiers[$0] != .unknown && tiers[$0] < wanted }
-            .enumerated().sorted { a, b in tiers[a.element] != tiers[b.element] ? tiers[a.element] > tiers[b.element] : a.offset < b.offset }
-            .map(\.element)
-        return same + unknown + lower
+        // Never lower, and never a copy of unknown tier (画质铁律): a failure with only those left offers the list.
+        return tiers.indices.filter { tiers[$0] != .unknown && tiers[$0] >= wanted }
+    }
+}
+
+/// 画质铁律: the viewer watches the sharpest picture only. Starting, switching and standing by all use copies at least as
+/// sharp as what plays (or the locked tier), known by measurement, a probe or a file name, never by hope.
+public enum SmartQualityFloor {
+    /// The tier nothing may go below: what plays, else the lock; nil when neither is known.
+    public static func floor(playing: SmartQuality.Tier, lock: SmartQuality.Tier?) -> SmartQuality.Tier? {
+        playing != .unknown ? playing : lock
+    }
+
+    public static func allows(_ candidate: SmartQuality.Tier, floor: SmartQuality.Tier?) -> Bool {
+        guard let floor else { return true }
+        return candidate != .unknown && candidate >= floor
+    }
+}
+
+/// Whether two copies of a film run the same length: within three minutes (an intro, a logo, credits).
+public enum SmartDuration {
+    public static let tolerance: TimeInterval = 180
+    public static func agree(_ a: Double?, _ b: Double?) -> Bool? {
+        guard let a, let b, a.isFinite, b.isFinite, a > 600, b > 600 else { return nil }
+        return abs(a - b) <= tolerance
+    }
+}
+
+/// The playing title's year when nothing about it says one: the years its other copies' details give, when they all
+/// say the same one (one distinct year among the copies matched by name).
+public enum SmartYearInference {
+    public static func single(_ years: [String?]) -> String? {
+        var found = Set<Int>()
+        for text in years {
+            guard let text, let range = text.range(of: #"(19|20)\d{2}"#, options: .regularExpression), let year = Int(text[range]) else { continue }
+            found.insert(year)
+        }
+        return found.count == 1 ? found.first.map(String.init) : nil
+    }
+}
+
+/// After a move found no standby: the same list isn't ranked again for a while, unless it changed (diag5: a ranking a
+/// second for every test press, each ending in nothing).
+public struct SmartNoStandbyBackoff: Sendable {
+    public static let pause: TimeInterval = 30
+    private var at: Date?
+    private var count = 0
+    public init() {}
+    public mutating func failed(candidates: Int, at now: Date) { at = now; count = candidates }
+    public mutating func clear() { at = nil }
+    /// Whether to rank again now, given how many candidates are known now.
+    public func mayRank(candidates: Int, now: Date) -> Bool {
+        guard let at else { return true }
+        return candidates != count || now.timeIntervalSince(at) >= Self.pause
+    }
+}
+
+/// Moves before the stall (卡前切): the buffer running out while the download is slower than the stream needs, a few
+/// seconds running, moves to a hot standby before the picture stops.
+public struct SmartPreStall: Sendable {
+    /// Seconds buffered ahead under which a slow download is about to stall.
+    public static let low: TimeInterval = 10
+    /// So low that one slow second is enough.
+    public static let critical: TimeInterval = 4
+    public static let slowTicks = 3
+    private var slow = 0
+    public init() {}
+    public mutating func reset() { slow = 0 }
+
+    /// One tick: seconds buffered ahead, bytes per second arriving and needed. True when it's time to move.
+    public mutating func tick(ahead: Double?, received: Double?, required: Double?) -> Bool {
+        guard let ahead, let received, let required, required > 0, ahead.isFinite else { slow = 0; return false }
+        let behind = received < required
+        guard ahead < Self.low, behind else { slow = 0; return false }
+        slow += 1
+        if ahead < Self.critical { return true }
+        return slow >= Self.slowTicks
     }
 }
 
