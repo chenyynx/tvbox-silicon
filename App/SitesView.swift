@@ -4697,6 +4697,8 @@ struct VideoDetailView: View {
             if !fullScreen {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: playerHeight)
+                    // Smart source's test panel, under the picture rather than over its controls.
+                    SmartDebugStrip()
                     ScrollView { watchDetails.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 24) }
                         .scrollIndicators(.never)
                         #if DEBUG

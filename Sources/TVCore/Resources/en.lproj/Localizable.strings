@@ -4208,3 +4208,11 @@
 "Start Muted" = "Start Muted";
 "Two Columns" = "Two Columns";
 "Learning %@" = "Learning %@";
+
+/* Smart source round 5 */
+"No other source has this one." = "No other source has this one.";
+"Named %@" = "Named %@";
+"To Learn: %@ sources" = "To learn: %@ sources";
+"Smart source tries these as they come up; each gets a score once it has played enough." = "Smart source tries these as they come up; each gets a score once it has played enough.";
+"Starts in %@ s" = "Starts in %@ s";
+"Plays %@%%" = "Plays %@%%";

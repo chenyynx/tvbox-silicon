@@ -7,24 +7,13 @@ import TVCore
 /// stalls per hour or how often it answers, when it last played, and why search sits it out when it does.
 struct SmartSourceScoresView: View {
     @Environment(Store.self) private var store
-    @State private var filter: Filter = .all
     @State private var confirmsReset = false
-
-    enum Filter: String, CaseIterable, Identifiable {
-        case all, reliable, cooling, drives
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .all: L10n.text("All")
-            case .reliable: L10n.text("Reliable")
-            case .cooling: L10n.text("Cooling Down")
-            case .drives: L10n.text("Drives")
-            }
-        }
-    }
+    @State private var showsLearning = false
 
     var body: some View {
         let entries = SmartSourceScoreEntry.all(store: store)
+        let known = entries.filter { $0.band != .learning }
+        let learning = entries.filter { $0.band == .learning }
         SettingsPage(title: L10n.text("Source Scores"), symbol: "gauge.with.dots.needle.67percent", glassCards: true) {
             if entries.isEmpty {
                 SettingsGroup(footer: L10n.text("Smart source learns how each source plays on this device: how fast it starts and downloads, how often it stalls, and the picture it really shows. Play a few titles and their sources appear here.")) {
@@ -35,20 +24,30 @@ struct SmartSourceScoresView: View {
                 SettingsGroup(footer: L10n.text("Recent days count most: a source's last week weighs far more than a month ago.")) {
                     summary(entries)
                 }
-                SettingsGroup {
-                    Picker(L10n.text("Show"), selection: $filter) {
-                        ForEach(Filter.allCases) { Text($0.title).tag($0) }
+                // Sources with real data, best first: each says in words what it showed and how it played.
+                if !known.isEmpty {
+                    SettingsGroup {
+                        ForEach(known) { entry in
+                            RouteLink { SmartSourceScoreDetailView(entry: entry) } label: { SmartSourceScoreRow(entry: entry) }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("sourceScores.row")
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("sourceScores.filter")
-                    let shown = entries.filter { matches($0) }
-                    if shown.isEmpty {
-                        Text(L10n.text("No sources here.")).foregroundStyle(.secondary)
-                    }
-                    ForEach(shown) { entry in
-                        RouteLink { SmartSourceScoreDetailView(entry: entry) } label: { SmartSourceScoreRow(entry: entry) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("sourceScores.row")
+                }
+                // Too little data to judge: one folded row, not a wall of grey rings.
+                if !learning.isEmpty {
+                    SettingsGroup(footer: L10n.text("Smart source tries these as they come up; each gets a score once it has played enough.")) {
+                        DisclosureGroup(isExpanded: $showsLearning) {
+                            ForEach(learning) { entry in
+                                RouteLink { SmartSourceScoreDetailView(entry: entry) } label: { SmartSourceLearningRow(entry: entry) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("sourceScores.learningRow")
+                            }
+                        } label: {
+                            Text(L10n.text("To Learn: %@ sources", String(learning.count)))
+                                .foregroundStyle(.primary)
+                        }
+                        .accessibilityIdentifier("sourceScores.learning")
                     }
                 }
             }
@@ -67,29 +66,18 @@ struct SmartSourceScoresView: View {
         }
     }
 
-    private func matches(_ entry: SmartSourceScoreEntry) -> Bool {
-        switch filter {
-        case .all: true
-        case .reliable: entry.band == .reliable
-        case .cooling: entry.coolingUntil != nil
-        case .drives: entry.isDrive
-        }
-    }
-
     private func summary(_ entries: [SmartSourceScoreEntry]) -> some View {
         let reliable = entries.filter { $0.band == .reliable }.count
         let fair = entries.filter { $0.band == .fair }.count
         let poor = entries.filter { $0.band == .poor }.count
         let learning = entries.filter { $0.band == .learning }.count
-        let cooling = entries.filter { $0.coolingUntil != nil }.count
         return VStack(alignment: .leading, spacing: 8) {
             Text(L10n.text("%@ sources learned", String(entries.count))).font(.headline)
             HStack(spacing: 8) {
                 SmartScoreChip(text: L10n.text("Reliable %@", String(reliable)), tint: .green)
-                SmartScoreChip(text: L10n.text("Fair %@", String(fair)), tint: .yellow)
+                SmartScoreChip(text: L10n.text("Fair %@", String(fair)), tint: .orange)
                 SmartScoreChip(text: L10n.text("Poor %@", String(poor)), tint: .red)
-                if learning > 0 { SmartScoreChip(text: L10n.text("Learning %@", String(learning)), tint: .gray) }
-                if cooling > 0 { SmartScoreChip(text: L10n.text("Cooling %@", String(cooling)), tint: .orange) }
+                SmartScoreChip(text: L10n.text("Learning %@", String(learning)), tint: .secondary)
             }
         }
         .padding(.vertical, 4)
@@ -120,7 +108,7 @@ struct SmartSourceScoreEntry: Identifiable {
     }
 
     var tint: Color {
-        switch band { case .reliable: .green; case .fair: .yellow; case .poor: .red; case .learning: .secondary }
+        switch band { case .reliable: .green; case .fair: .orange; case .poor: .red; case .learning: .secondary }
     }
 
     /// The sharpest picture it really played here (the player's or a probe of the stream), when within a month.
@@ -132,6 +120,16 @@ struct SmartSourceScoreEntry: Identifiable {
 
     var lastReason: SmartFailureReason? { record.failureNotes?.last?.reason }
 
+    /// What it showed and how it played, in words: "实测 4K · 起播 3.2 秒 · 成功 96%".
+    var facts: String {
+        var parts: [String] = []
+        if let tier = measuredTier { parts.append(L10n.text("Measured %@", tier.label)) }
+        if let start = profile.averageStart { parts.append(L10n.text("Starts in %@ s", String(format: "%.1f", start))) }
+        if let rate = profile.successRate { parts.append(L10n.text("Plays %@%%", String(Int((rate * 100).rounded())))) }
+        if let stalls = profile.stallsPerHour { parts.append(L10n.text("%@ stalls/h", String(format: "%.1f", stalls))) }
+        return parts.isEmpty ? L10n.text("Not measured yet") : parts.joined(separator: " · ")
+    }
+
     @MainActor static func all(store: Store, now: Date = Date()) -> [SmartSourceScoreEntry] {
         guard let config = store.subscription else { return [] }
         let smart = SmartSourceStore.shared
@@ -140,7 +138,7 @@ struct SmartSourceScoreEntry: Identifiable {
         var out: [SmartSourceScoreEntry] = []
         for site in config.sites {
             let key = SmartSourceStore.key(site, origin: config.origin)
-            guard known.contains(key), seen.insert(key).inserted else { continue }
+            guard known.contains(key), seen.insert(key).inserted, Self.plays(site, jarURL: config.spiderURL) else { continue }
             let record = smart.record(key)
             var until = SourceHealth.shared.pausedUntil(site, origin: config.origin, now: now)
             if let searchUntil = SmartSearchCooldown.until(record, now: now) { until = max(until ?? searchUntil, searchUntil) }
@@ -151,27 +149,58 @@ struct SmartSourceScoreEntry: Identifiable {
         }
         return out.sorted { $0.score.total > $1.score.total }
     }
+
+    /// A source that plays videos: searchable and browsable, not a recommendations list (荐 豆瓣) or a settings entry (设
+    /// 配置) a subscription lists among its sources.
+    static func plays(_ site: Site, jarURL: URL?) -> Bool {
+        guard site.searchable, site.canBrowse(jarURL: jarURL) else { return false }
+        let badge = SmartSourceLabel.split(site.name).badge ?? ""
+        if ["荐", "设", "配置", "推荐", "推送"].contains(badge) { return false }
+        let words = (site.key + " " + site.api + " " + site.name).lowercased()
+        for word in ["douban", "豆瓣", "config", "配置", "setting", "push_agent", "推送"] where words.contains(word) { return false }
+        return true
+    }
 }
 
-/// A source's row: its name (and the 盘 badge for a drive), its score ring, and one line of what was learned.
+/// A source with data: a coloured score ring, its name, and in words what it showed and how it played
+/// ("实测 4K · 起播 3.2 秒 · 成功 96%").
 struct SmartSourceScoreRow: View {
     let entry: SmartSourceScoreEntry
 
     var body: some View {
         let label = SmartSourceLabel.split(entry.site.name)
         HStack(spacing: 12) {
-            SmartScoreRing(score: entry.score.total, tint: entry.tint, littleData: entry.score.littleData)
-            VStack(alignment: .leading, spacing: 5) {
+            SmartScoreRing(score: entry.score.total, tint: entry.tint, size: 36)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     if let badge = label.badge { SmartSourceBadge(text: badge, onPicture: false) }
                     else if entry.isDrive { SmartSourceBadge(text: L10n.text("Drive Badge"), onPicture: false) }
-                    Text(label.name).font(.body.weight(.semibold)).lineLimit(1)
+                    Text(label.name).font(.body).lineLimit(1)
                 }
-                SmartScoreFacts(entry: entry)
+                Text(entry.facts).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if let until = entry.coolingUntil {
+                    Text(SmartScoreText.cooling(until: until, reason: entry.lastReason)).font(.caption).foregroundStyle(.orange).lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A source still being learned: its name and whatever little is known, no ring.
+struct SmartSourceLearningRow: View {
+    let entry: SmartSourceScoreEntry
+
+    var body: some View {
+        let label = SmartSourceLabel.split(entry.site.name)
+        HStack(spacing: 6) {
+            if let badge = label.badge { SmartSourceBadge(text: badge, onPicture: false) }
+            Text(label.name).lineLimit(1)
+            Spacer(minLength: 8)
+            if let tier = entry.measuredTier { Text(L10n.text("Measured %@", tier.label)).font(.caption).foregroundStyle(.secondary) }
+        }
         .contentShape(Rectangle())
     }
 }

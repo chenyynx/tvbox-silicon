@@ -17,6 +17,9 @@ env:
   APP_ID: com.chenyynx.yingxia.smart
 jobs:
   tests:
+    # Test builds (pushes) skip it: the Linux harness runs the smart source tests before each push, and upstream's LANDrop
+    # tests don't compile here anyway. Run it by hand (workflow_dispatch) when wanted.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -177,6 +180,17 @@ jobs:
       - name: On-device Python (optional; without it Python sources are off)
         continue-on-error: true
         run: brew install python@3.14 && Scripts/build-apple-python.sh ios
+      - name: Restore DerivedData (SwiftPM checkouts, module cache, intermediates)
+        id: dd-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/ci-ios/SourcePackages
+            build/ci-ios/ModuleCache.noindex
+            build/ci-ios/Build/Intermediates.noindex
+          key: dd-ios-${{ hashFiles('Package.resolved', 'project.yml') }}-${{ github.sha }}
+          restore-keys: |
+            dd-ios-${{ hashFiles('Package.resolved', 'project.yml') }}-
       - name: Project
         # project.yml lists the Mac-only Node and Python hosts as folders; the iOS build never reads them.
         # Upstream 1.8.52 fails a Release build without the private-script key vault, which lives in the private
@@ -194,9 +208,20 @@ jobs:
           set -o pipefail
           xcodebuild -project TVBox.xcodeproj -scheme TVBox-iOS -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/ci-ios \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
             YINGXIA_APP_ID="$APP_ID" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
             build 2>&1 | tee build-ios.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build-ios.log
+      - name: Save DerivedData
+        if: success()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/ci-ios/SourcePackages
+            build/ci-ios/ModuleCache.noindex
+            build/ci-ios/Build/Intermediates.noindex
+          key: ${{ steps.dd-cache.outputs.cache-primary-key }}  # from before the CI-only project.yml edit
       - name: IPA
         run: |
           APP=$(ls -d build/ci-ios/Build/Products/Release-iphoneos/*.app | head -1)

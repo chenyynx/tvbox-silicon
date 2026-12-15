@@ -2195,8 +2195,10 @@ import TVCore
     /// from `position`. Going back to the search results to pick another source was the only way before.
     /// `choose`: smart source picks the episode itself (only one it is sure of); `keepsPosition`: its pick is the same
     /// episode, so `position` holds even where episodes carry no number (a dated variety episode).
+    /// `prepared`: smart source's hot standby, its details and play address already resolved: played at once, with no
+    /// plugin call (卡前切, Docs/smart-source.md).
     func switchSource(to candidate: SourceTitleMatch.Candidate, from channel: Channel, position: Double?,
-                      keepsPosition: Bool = false, choose: (([Episode]) -> Episode?)? = nil,
+                      keepsPosition: Bool = false, prepared: SmartPreparedCopy? = nil, choose: (([Episode]) -> Episode?)? = nil,
                       failed: ((String) -> Void)? = nil) {
         guard playing == channel, let config = subscription, let context = channel.historyContext,
               let catalog = catalog(for: channel) else { failed?(L10n.text("No other source has this title.")); return }
@@ -2208,17 +2210,25 @@ import TVCore
             guard let self else { return }
             defer { if self.switchingSource == candidate.id { self.switchingSource = nil; self.sourceSwitchTask = nil } }
             do {
-                let video = try await client.detail(candidate.video.id)
-                let picked: Episode?
-                if let choose {
-                    picked = choose(video.episodes)
+                let video: Video
+                let episode: Episode
+                let resolved: Channel
+                if let prepared {
+                    video = prepared.video; episode = prepared.episode; resolved = prepared.channel
                 } else {
-                    picked = SourceSwitch.episodeOrCounterpart(for: current, among: playingEpisodes, in: video.episodes)
+                    video = try await client.detail(candidate.video.id)
+                    let picked: Episode?
+                    if let choose {
+                        picked = choose(video.episodes)
+                    } else {
+                        picked = SourceSwitch.episodeOrCounterpart(for: current, among: playingEpisodes, in: video.episodes)
+                    }
+                    guard let found = picked else {
+                        throw TVError.unsupported(L10n.text("This source doesn't have this episode yet."))
+                    }
+                    episode = found
+                    resolved = try await client.playback(episode)
                 }
-                guard let episode = picked else {
-                    throw TVError.unsupported(L10n.text("This source doesn't have this episode yet."))
-                }
-                let resolved = try await client.playback(episode)
                 guard !Task.isCancelled, self.playing == channel else { return }
                 // Where it was: the same episode goes on from there; a film or episode that only matched by its place starts over.
                 let sameNumber = keepsPosition || current.flatMap { TMDBMatch.episodeNumber($0.name) } != nil || playingEpisodes.count <= 1

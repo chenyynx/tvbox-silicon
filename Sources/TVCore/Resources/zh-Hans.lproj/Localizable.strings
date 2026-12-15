@@ -4208,3 +4208,11 @@
 "Start Muted" = "开始时静音";
 "Two Columns" = "两列";
 "Learning %@" = "待了解 %@";
+
+/* Smart source round 5 */
+"No other source has this one." = "没找到这部的其他源";
+"Named %@" = "标称 %@";
+"To Learn: %@ sources" = "待了解 %@ 个源";
+"Smart source tries these as they come up; each gets a score once it has played enough." = "这些源用到时会先试，播放够多后才有评分。";
+"Starts in %@ s" = "起播 %@ 秒";
+"Plays %@%%" = "成功 %@%%";

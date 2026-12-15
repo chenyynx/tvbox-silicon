@@ -29,8 +29,11 @@ import TVCore
         if !urgent { await SmartPluginGate.shared.waitForUser() }
         let client = CatalogClient(site: site, origin: origin, jarURL: jarURL)
         // A slow source is left behind (its answer would come too late to matter).
-        let page: CatalogPage? = await SmartPlayback.withDeadline(seconds) {
-            try await client.list(category: nil, query: keyword, page: 1)
+        // Marked as smart source's own call: it doesn't read as the viewer acting (`SmartPluginGate.smartCall`).
+        let page: CatalogPage? = await SmartPluginGate.$smartCall.withValue(true) {
+            await SmartPlayback.withDeadline(seconds) {
+                try await client.list(category: nil, query: keyword, page: 1)
+            }
         }
         guard let page else { return Answer(key: site.key, found: [], failed: true) }
         let more = SourceTitleMatch.candidates(page.videos, site: site, wanted: wanted)

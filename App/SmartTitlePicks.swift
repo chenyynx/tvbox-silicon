@@ -38,15 +38,15 @@ import TVCore
     var tiers: [String: SmartQuality.Tier] = [:]
     var byID: [String: SourceTitleMatch.Candidate] = [:]
 
-    /// `matches`: the title's copies of one season, best first. Drives and dead sources are left out: they are picked by
-    /// hand under Change Source.
+    /// `matches`: the title's copies of one season, best first. Dead and signed-out sources are left out; drives count
+    /// (round 5: their 4K originals). Play Best only picks among the sharpest tier known (画质铁律): never a 1080P copy
+    /// while a 4K one is there.
     static func make(_ matches: [SourceTitleMatch.Candidate], origin: URL) -> SmartTitlePicks {
         var picks = SmartTitlePicks()
         let store = SmartSourceStore.shared
         var entries: [SmartQualityOptions.Entry] = []
         var candidates: [SmartCandidate] = []
         for match in matches {
-            if SmartDrive.isDrive(key: match.site.key, name: match.site.name, api: match.site.api) { continue }
             let key = SmartSourceStore.key(match.site, origin: origin)
             let record = store.record(key)
             if store.isDead(key) || record.needsLogin { continue }
@@ -64,7 +64,9 @@ import TVCore
             candidates.append(SmartCandidate(id: match.id, match: level, score: score, hint: hint))
         }
         picks.options = SmartQualityOptions.group(entries)
-        let ranked = SmartPicker.rank(candidates, mode: SmartSourceSettings.mode())
+        let top: SmartQuality.Tier = picks.tiers.values.max() ?? .unknown
+        let sharpest: [SmartCandidate] = top == .unknown ? candidates : candidates.filter { picks.tiers[$0.id] == top }
+        let ranked = SmartPicker.rank(sharpest, mode: SmartSourceSettings.mode())
         if let id = ranked.chosen?.candidate.id { picks.best = picks.byID[id] }
         return picks
     }

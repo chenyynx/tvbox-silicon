@@ -291,7 +291,11 @@ struct PlaybackView: View {
             SkipNoticeView(session: session)
             SmartSwitchNoticeView(session: session)
             SmartChoicesView(session: session)
+            #if os(macOS)
             SmartDebugOverlay(session: session)
+            #endif
+            // iPhone and iPad: the test panel sits under the watch page's player (`SmartDebugStrip`), never over the
+            // picture or its controls, and not in Full Screen.
             #endif
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "qaPlaybackProbe") {

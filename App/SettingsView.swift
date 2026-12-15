@@ -1131,6 +1131,13 @@ struct FormSettingsView: View {
             Form { Group {
                 heroSection
 
+            // Smart source decides which copy every title plays from: at the top, besides Settings › Playback.
+            Section {
+                FormLink(symbol: "sparkles", tint: .purple, title: L10n.text("Smart Source"),
+                         value: SmartSourceSettings.enabled() ? L10n.text("On") : L10n.text("Off")) { SmartSourceSettingsView() }
+                    .accessibilityIdentifier("settings.root.smartSource")
+            }
+
             #if !os(iOS)
             // Who is signed in: their feedback points, and Pro.
             Section { AccountSettingsRow().settingsAnchor(.account) }

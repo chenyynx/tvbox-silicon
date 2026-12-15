@@ -33,7 +33,8 @@ struct SmartChoicesView: View {
     }
 
     private func row(_ candidate: SourceTitleMatch.Candidate) -> some View {
-        let detail: String = [candidate.video.name, candidate.video.remarks].filter { !$0.isEmpty }.joined(separator: " · ")
+        let note: String? = center.choices?.notes[candidate.id]
+        let detail: String = note ?? [candidate.video.name, candidate.video.remarks].filter { !$0.isEmpty }.joined(separator: " · ")
         return Button {
             center.engine?.choose(candidate)
         } label: {
@@ -168,6 +169,86 @@ struct SmartDebugOverlay: View {
         let lock = shot.lock.tier.map { $0.label } ?? L10n.text("Automatic")
         let switches = L10n.text("Auto switches %@/%@", String(shot.switches), String(SmartSwitchPolicy.maxAutomatic))
         return "\(lock) · \(switches)"
+    }
+}
+/// Settings › Smart Source › Test Mode on the iPhone watch page: a thin bar under the player, above the title, so it
+/// covers none of the picture or its controls. Folded it is one line ("虎斑 · 4K · 备用：XX · 4K"); a tap opens the
+/// details and the buttons that act out a stall or a failure. Not shown in Full Screen (the page hides it).
+struct SmartDebugStrip: View {
+    @AppStorage(SmartSourceSettings.debugKey) private var debug = false
+    @AppStorage(SmartSourceSettings.enabledKey) private var enabled = true
+    @State private var open = false
+
+    var body: some View {
+        if debug && enabled {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                content
+            }
+            .accessibilityIdentifier("player.smartDebugStrip")
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let engine = SmartPlaybackCenter.shared.engine {
+            let shot = engine.snapshot
+            VStack(alignment: .leading, spacing: 6) {
+                Button { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "wand.and.stars").font(.caption2)
+                        Text(Self.line(shot)).font(.caption.monospacedDigit()).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("player.smartDebugStrip.toggle")
+                if open {
+                    detail(SmartDebugOverlay.basisLabel(shot.basis), L10n.text("Quality From"))
+                    if let timings = shot.timings { detail(timings, L10n.text("Timing")) }
+                    detail(Self.lock(shot), L10n.text("Quality Lock"))
+                    HStack(spacing: 16) {
+                        Button(L10n.text("Simulate Stall")) { engine.simulate(.stall) }
+                            .accessibilityIdentifier("player.smartDebug.stall")
+                        Button(L10n.text("Simulate Failure")) { engine.simulate(.failure) }
+                            .accessibilityIdentifier("player.smartDebug.failure")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+                    .tint(.orange)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
+        }
+    }
+
+    private func detail(_ value: String, _ label: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(label).font(.caption2).foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
+            Text(value).font(.caption2.monospacedDigit()).lineLimit(2)
+        }
+    }
+
+    /// "虎斑 · 4K · 备用：XX · 4K"
+    static func line(_ shot: SmartPlayback.Snapshot) -> String {
+        let name = SmartSourceLabel.split(shot.source).name
+        let tier = shot.tier == .unknown ? L10n.text("Checking quality…") : shot.tier.label
+        let standby: String
+        if let other = shot.standby {
+            let otherTier = shot.standbyTier == .unknown ? "?" : shot.standbyTier.label
+            standby = L10n.text("Standby: %@", "\(SmartSourceLabel.split(other).name) · \(otherTier)")
+        } else {
+            standby = shot.ranking ? L10n.text("Looking…") : L10n.text("No standby")
+        }
+        return "\(name) · \(tier) · \(standby)"
+    }
+
+    private static func lock(_ shot: SmartPlayback.Snapshot) -> String {
+        let lock = shot.lock.tier.map { $0.label } ?? L10n.text("Automatic")
+        return "\(lock) · " + L10n.text("Auto switches %@/%@", String(shot.switches), String(SmartSwitchPolicy.maxAutomatic))
     }
 }
 #endif
