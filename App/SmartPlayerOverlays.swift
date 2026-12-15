@@ -9,11 +9,12 @@ struct SmartChoicesView: View {
     private var center: SmartPlaybackCenter { .shared }
 
     var body: some View {
-        // Nothing over the picture: a plain list in a sheet.
+        // Nothing over the picture: a plain list in a sheet. Read here, so the view follows `choices`.
+        let current = center.choices
         Color.clear.frame(width: 0, height: 0)
             .allowsHitTesting(false)
-            .sheet(isPresented: Binding(get: { center.choices != nil }, set: { if !$0 { center.choices = nil } })) {
-                if let choices = center.choices { list(choices) }
+            .sheet(isPresented: Binding(get: { current != nil }, set: { if !$0 { SmartPlaybackCenter.shared.choices = nil } })) {
+                if let current { list(current) }
             }
     }
 
