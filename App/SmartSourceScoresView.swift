@@ -80,6 +80,7 @@ struct SmartSourceScoresView: View {
         let reliable = entries.filter { $0.band == .reliable }.count
         let fair = entries.filter { $0.band == .fair }.count
         let poor = entries.filter { $0.band == .poor }.count
+        let learning = entries.filter { $0.band == .learning }.count
         let cooling = entries.filter { $0.coolingUntil != nil }.count
         return VStack(alignment: .leading, spacing: 8) {
             Text(L10n.text("%@ sources learned", String(entries.count))).font(.headline)
@@ -87,6 +88,7 @@ struct SmartSourceScoresView: View {
                 SmartScoreChip(text: L10n.text("Reliable %@", String(reliable)), tint: .green)
                 SmartScoreChip(text: L10n.text("Fair %@", String(fair)), tint: .yellow)
                 SmartScoreChip(text: L10n.text("Poor %@", String(poor)), tint: .red)
+                if learning > 0 { SmartScoreChip(text: L10n.text("Learning %@", String(learning)), tint: .gray) }
                 if cooling > 0 { SmartScoreChip(text: L10n.text("Cooling %@", String(cooling)), tint: .orange) }
             }
         }
@@ -97,7 +99,7 @@ struct SmartSourceScoresView: View {
 
 /// One learned source, read once per page draw.
 struct SmartSourceScoreEntry: Identifiable {
-    enum Band { case reliable, fair, poor }
+    enum Band { case reliable, fair, poor, learning }
 
     let site: Site
     let key: String
@@ -110,13 +112,15 @@ struct SmartSourceScoreEntry: Identifiable {
     var id: String { key }
 
     var band: Band {
+        // Fewer than SmartScore.littleDataEvents answers: the score is the prior, not a verdict.
+        if score.littleData { return .learning }
         if score.total >= 75 { return .reliable }
         if score.total >= 55 { return .fair }
         return .poor
     }
 
     var tint: Color {
-        switch band { case .reliable: .green; case .fair: .yellow; case .poor: .red }
+        switch band { case .reliable: .green; case .fair: .yellow; case .poor: .red; case .learning: .secondary }
     }
 
     /// The sharpest picture it really played here (the player's or a probe of the stream), when within a month.
@@ -166,9 +170,6 @@ struct SmartSourceScoreRow: View {
                 SmartScoreFacts(entry: entry)
             }
             Spacer(minLength: 0)
-            #if !os(tvOS)
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            #endif
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
