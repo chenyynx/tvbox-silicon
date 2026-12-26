@@ -57,7 +57,7 @@ public enum AIUpscaleUse: Sendable { case pages, video }
     @ObservationIgnored private var catalog: Catalog?
 
     nonisolated static var folder: URL {
-        URL.applicationSupportDirectory.appending(path: "AIUpscale", directoryHint: .isDirectory)
+        URL.keptFiles.appending(path: "AIUpscale", directoryHint: .isDirectory)
     }
 
     /// Where a downloaded model is: an `.a4k` file or a compiled `.mlmodelc` folder; nil until downloaded.
