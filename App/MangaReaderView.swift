@@ -612,6 +612,9 @@ struct MangaReaderView: View {
         #endif
         #if os(tvOS)
         .onExitCommand { if chrome { close() } else { withAnimation { chrome = true } } }
+        .modifier(MangaReaderFocus(chrome: chrome, ready: !model.loaded.isEmpty))
+        // From a scrolled page or one of the bar's own buttons; the paged readers answer it themselves.
+        .onPlayPauseCommand { withAnimation(.smooth(duration: 0.2)) { chrome.toggle() } }
         #endif
         .sheet(isPresented: $showsChapters) {
             MangaChapterPicker(model: model) { index in showsChapters = false; Task { await model.open(index) } }
@@ -660,6 +663,29 @@ struct MangaReaderView: View {
         dismiss()
     }
 }
+
+#if os(tvOS)
+/// Has tvOS look again for what the remote can reach. The reader opens with nothing to focus while its pages load, and
+/// tvOS then never noticed the pages, nor the bar's buttons as it came up: the paged readers kept turning pages under
+/// the bar and the scrolled one didn't move at all.
+private struct MangaReaderFocus: ViewModifier {
+    let chrome: Bool, ready: Bool
+    func body(content: Content) -> some View {
+        content.task(id: [chrome, ready]) {
+            // Once what changed has been laid out, and again after the bar's fade.
+            for wait in [60, 300] {
+                do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
+                guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+                      var page = window.rootViewController else { return }
+                while let next = page.presentedViewController { page = next }
+                guard let system = UIFocusSystem.focusSystem(for: window) else { return }
+                system.requestFocusUpdate(to: page)
+                system.updateFocusIfNeeded()
+            }
+        }
+    }
+}
+#endif
 
 struct MangaChromeToggle { let toggle: () -> Void; func callAsFunction() { toggle() } }
 extension EnvironmentValues {
@@ -814,6 +840,11 @@ struct MangaVerticalReader: View {
     #endif
     @Environment(\.displayScale) private var scale
     @Environment(\.mangaToggleChrome) private var toggleChrome
+    @Environment(\.mangaChromeShown) private var chromeShown
+    #if os(tvOS)
+    @FocusState private var focused: Bool
+    @State private var remote = MangaRemoteScroll()
+    #endif
 
     var body: some View {
         // The pages run edge to edge, under the Dynamic Island; the outer reader keeps the safe area so the
@@ -831,6 +862,21 @@ struct MangaVerticalReader: View {
             }
             #else
             column(proxy.size, top: top)
+                #if os(tvOS)
+                // The column takes the remote as one: a page is taller than the screen, so moving from page to page never
+                // scrolled it.
+                .focusable(!chromeShown).focused($focused).focusEffectDisabled()
+                .onAppear { focused = !chromeShown }
+                .onChange(of: chromeShown) { _, shown in if !shown { focused = true } }
+                .onMoveCommand { direction in
+                    switch direction {
+                    case .down: remote.move(1)
+                    case .up: if !remote.move(-1), model.hasPrevious { Task { await model.open(model.position.chapter - 1) } }
+                    default: break
+                    }
+                }
+                .onTapGesture { toggleChrome?() }
+                #endif
                 #if os(macOS)
                 .simultaneousGesture(MagnifyGesture()
                     .onChanged { value in pinch = value.magnification }
@@ -891,9 +937,6 @@ struct MangaVerticalReader: View {
                                         turns.appeared(.init(chapter: chapter.index, page: index))
                                     }
                                     .onDisappear { turns.disappeared(.init(chapter: chapter.index, page: index)) }
-                                    #if os(tvOS)
-                                    .focusable()
-                                    #endif
                             }
                         }
                         MangaChapterEnd(model: model, chapter: chapter.index)
@@ -902,6 +945,8 @@ struct MangaVerticalReader: View {
                 .frame(width: width)
                 #if os(iOS)
                 .background { MangaScrollViewFinder(controller: scrubber) }
+                #elseif os(tvOS)
+                .background { MangaRemoteScroll.Finder(scroll: remote) }
                 #endif
             }
             .onChange(of: model.target) { _, target in
@@ -955,6 +1000,40 @@ struct MangaVerticalReader: View {
             .map { .init(chapter: $0.index, page: 0) }
     }
 }
+
+#if os(tvOS)
+/// Up and Down on the remote scroll the vertical reader most of a screen, keeping a strip of what was just read.
+@MainActor final class MangaRemoteScroll {
+    private weak var view: UIScrollView?
+    /// Where the last press is still on its way to: a quick second press goes on from there.
+    private var goal: (y: CGFloat, at: Date)?
+
+    /// Whether there was anywhere to go.
+    @discardableResult func move(_ step: CGFloat) -> Bool {
+        guard let view else { return false }
+        let from = goal.flatMap { Date().timeIntervalSince($0.at) < 0.4 ? $0.y : nil } ?? view.contentOffset.y
+        let end = max(0, view.contentSize.height - view.bounds.height)
+        let y = min(end, max(0, from + step * view.bounds.height * 0.8))
+        guard abs(y - from) > 1 else { return false }
+        goal = (y, Date())
+        view.setContentOffset(CGPoint(x: view.contentOffset.x, y: y), animated: true)
+        return true
+    }
+
+    struct Finder: UIViewRepresentable {
+        let scroll: MangaRemoteScroll
+        func makeUIView(context: Context) -> Probe { let view = Probe(); view.scroll = scroll; view.isUserInteractionEnabled = false; return view }
+        func updateUIView(_ view: Probe, context: Context) {}
+        final class Probe: UIView {
+            var scroll: MangaRemoteScroll?
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                scroll?.view = sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? UIScrollView }.first
+            }
+        }
+    }
+}
+#endif
 
 /// Where a tap turns from in the two scrolling readers.
 @MainActor final class MangaTapTurns {
@@ -1039,6 +1118,7 @@ struct MangaHorizontalReader: View {
     #endif
     @Environment(\.displayScale) private var scale
     @Environment(\.mangaToggleChrome) private var toggleChrome
+    @Environment(\.mangaChromeShown) private var chromeShown
 
     private var rtl: Bool { store.scrollsRightToLeft }
 
@@ -1102,7 +1182,8 @@ struct MangaHorizontalReader: View {
                                         .onAppear { model.seen(position); turns.appeared(position) }
                                         .onDisappear { turns.disappeared(position) }
                                         #if os(tvOS)
-                                        .focusable()
+                                        .focusable(!chromeShown)
+                                        .onTapGesture { toggleChrome?() }
                                         #endif
                                 }
                             }
@@ -1778,6 +1859,7 @@ private struct MangaReaderChrome: View {
     @State private var adjustingPage = false
     #else
     @FocusState private var playFocused: Bool
+    @State private var asking: Task<Void, Never>?
     #endif
 
     var body: some View {
@@ -1802,8 +1884,17 @@ private struct MangaReaderChrome: View {
         // Hidden controls take no focus, so a press while reading turns the page; shown, they start at Play.
         .disabled(!visible)
         .onChange(of: visible, initial: true) { _, shown in
+            asking?.cancel()
             guard shown else { return }
-            Task { try? await Task.sleep(for: .milliseconds(80)); playFocused = true }
+            // Asked until it takes: the page under the bar gives focus up in its own time, and one early ask was lost,
+            // leaving no button in focus and none within the remote's reach.
+            asking = Task {
+                for _ in 0..<12 {
+                    try? await Task.sleep(for: .milliseconds(80))
+                    if Task.isCancelled || playFocused { return }
+                    playFocused = true
+                }
+            }
         }
         #endif
         // 淡出時不關 hit testing：opacity 0 本來就不接收觸控，但在 iOS 17 上把整塊視圖設為不接收觸控
