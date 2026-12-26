@@ -12,7 +12,6 @@ enum MangaColoringEngine: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { self == .device ? L10n.text("On This Device") : L10n.text("With My API Key") }
     static var current: MangaColoringEngine {
-        guard MangaColorModel.available else { return .service }
         return UserDefaults.standard.string(forKey: key).flatMap(MangaColoringEngine.init(rawValue:)) ?? .device
     }
 }
