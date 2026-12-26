@@ -251,6 +251,7 @@ struct MangaDetailView: View {
             Text(ContentText.display(current.title)).font(.system(size: 60, weight: .bold, design: .serif)).lineLimit(2).minimumScaleFactor(0.6)
                 .shadow(color: .black.opacity(0.4), radius: 12)
             factsLine.font(.callout.weight(.medium)).lineLimit(1)
+            BangumiLine(book: .init(current))
             if !current.description.isEmpty {
                 Text(ContentText.display(current.description.trimmingCharacters(in: .whitespacesAndNewlines))).font(.callout).lineSpacing(4).lineLimit(3)
                     .opacity(0.85).frame(maxWidth: 1150, alignment: .leading)
@@ -1015,6 +1016,7 @@ struct MangaDetailView: View {
                 if showsStanding { fact("globe") { Text(ContentText.display(store.name(of: comic.sourceKey))).lineLimit(1) } }
             }
             if showsStanding { standing.lineLimit(2).foregroundStyle(.secondary) }
+            BangumiLine(book: .init(current))
         }
         .font(wide ? BookPage.facts : .subheadline)
     }

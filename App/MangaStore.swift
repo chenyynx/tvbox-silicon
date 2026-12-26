@@ -266,6 +266,8 @@ import TVCore
         }
         NotificationCenter.default.post(name: Self.historyChanged, object: nil)
         ReadingReporter.shared.read(.init(progress.comic), part: progress.chapterID ?? "", chapter: progress.chapterIndex, of: progress.chapterCount)
+        let finished = progress.pageCount > 0 && progress.page >= progress.pageCount - 1
+        BangumiSync.shared.read(.init(progress.comic), part: progress.chapterID ?? "", finished: finished) { .init(title: progress.chapterTitle, finished: finished) }
         // The reader lists the chapters: what came out is seen.
         saw(progress.chapterCount, of: progress.comic)
     }
