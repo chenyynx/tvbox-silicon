@@ -115,6 +115,10 @@ Yingxia uses Trakt but is not endorsed or certified by Trakt.
 
 When you connect an account in Settings → Trakt, Yingxia sends the matched title's TMDB ID, episode number when applicable, and playback progress to Trakt so it can record your watch history. Trakt sign-in tokens stay in the Keychain on your device until you sign out. Choose **Sign Out** in Trakt settings to disconnect and remove those tokens. You can manage or delete activity already sent from your Trakt account. See [Yingxia's Privacy Policy](https://yingxia.getmegaportal.com/privacy/) for the rest of the app.
 
+## Privacy when using Bangumi
+
+The comics and novels whose covers you see, and those you open, are looked up by title on [Bangumi](https://bgm.tv) to show their scores. Turn Bangumi off in Settings → Appearance → Rating Sources to stop that while you are signed out. When you sign in under Settings → Bangumi, Yingxia also marks what you read as being read there, with the last chapter you finished. Imported books, books on your own servers and anything read in Incognito are never looked up or sent. Your access token stays in the Keychain on your device until you sign out.
+
 ## 🙏 Acknowledgements
 
 Yingxia stands on the shoulders of [FongMi/TV](https://github.com/FongMi/TV) (reference implementation), [DexLoom](https://github.com/speedyfriend433/DexLoom), [unidbg](https://github.com/zhkl0228/unidbg), [Unicorn](https://github.com/unicorn-engine/unicorn), [dex2jar](https://github.com/ThexXTURBOXx/dex2jar), [QuickJS-ng](https://github.com/quickjs-ng/quickjs) and others. Licenses and details are in [THIRD_PARTY_NOTICES](Docs/THIRD_PARTY_NOTICES.md).
