@@ -125,7 +125,7 @@ struct NovelDetailView: View {
         var found: CGImage?
         if let request = current.coverRequest { found = await PosterPalette.image(request.url, headers: request.headers) }
         // Without a cover, the drawn one: the page shows the book either way.
-        if found == nil, details != nil || NovelLibrary.isLocal(book), !Task.isCancelled { found = NovelPlainCover.picture(title: current.name, author: current.author) }
+        if found == nil, details != nil || NovelLibrary.isLocal(book), !Task.isCancelled { found = DrawnCover.picture(title: current.name, author: current.author) }
         guard let image = found, image !== heroCover, !Task.isCancelled else { return }
         #if os(tvOS)
         withAnimation(.easeInOut(duration: 0.4)) { heroCover = image }

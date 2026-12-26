@@ -25,6 +25,16 @@ struct ShelfVolume: Identifiable, Hashable {
     var count: (read: Int, total: Int)? { if let read, let total { (read, total) } else { nil } }
 }
 
+@MainActor extension ShelfVolume {
+    /// The cover drawn for it when it has no picture.
+    var drawn: CGImage? {
+        switch cover {
+        case .comic: DrawnCover.picture(title: title, author: detail)
+        case .book(let book): DrawnCover.picture(title: book.name, author: book.author)
+        }
+    }
+}
+
 @MainActor extension ShelfVolume.Cover {
     nonisolated var key: String {
         switch self {
@@ -32,11 +42,18 @@ struct ShelfVolume: Identifiable, Hashable {
         case .book(let book): "book\n" + (book.cover.isEmpty ? book.name + "\n" + book.author : book.cover)
         }
     }
+    /// No picture to ask for: its colour is its drawn cover's cloth.
+    nonisolated var bare: Bool {
+        switch self {
+        case .comic(_, let url): url.isEmpty
+        case .book(let book): book.coverRequest == nil
+        }
+    }
     /// The picture when it is at hand already.
     var kept: CGImage? {
         switch self {
         case .comic: MangaCoverCache.shared.image(key)
-        case .book(let book): book.coverRequest == nil ? NovelPlainCover.picture(title: book.name, author: book.author) : nil
+        case .book(let book): book.coverRequest == nil ? DrawnCover.picture(title: book.name, author: book.author) : nil
         }
     }
     func image() async -> CGImage? {
@@ -60,15 +77,20 @@ struct ShelfVolume: Identifiable, Hashable {
 
 /// A book's cover; `small` leaves out what can't be read on a spine.
 struct ShelfCover: View {
-    let cover: ShelfVolume.Cover
+    let entry: ShelfVolume
     var small = false
+    @State private var broken: URL?
     var body: some View {
-        switch cover {
-        case .comic(let source, let url): MangaCover(source: source, url: url)
+        switch entry.cover {
+        case .comic(let source, let url): MangaCover(source: source, url: url, title: entry.title, author: entry.detail, small: small)
         case .book(let book):
             if small {
-                if let request = book.coverRequest { PosterImage(url: request.url, headers: request.headers, symbol: "book.closed") }
-                else { NovelPlainCover(title: book.name, author: "", wordless: true) }
+                Group {
+                    if let request = book.coverRequest, broken != request.url {
+                        PosterImage(url: request.url, headers: request.headers, symbol: "book.closed", onFailure: { broken = request.url })
+                    } else { DrawnCover(title: book.name, wordless: true) }
+                }
+                .onDisappear { broken = nil }
             } else { NovelCover(book: book) }
         }
     }

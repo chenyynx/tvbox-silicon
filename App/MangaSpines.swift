@@ -200,7 +200,7 @@ private struct MangaSpineBook: View {
     @State private var tint: MangaTint?
 
     var body: some View {
-        let tint = tint ?? MangaTints.kept(entry.cover) ?? MangaTints.cloth(entry.id)
+        let tint = tint ?? MangaTints.kept(entry.cover) ?? DrawnCover.Cloth.of(entry.title).ground
         ZStack(alignment: .bottomLeading) {
             MangaSpineFace(entry: entry, tint: tint.spine, size: own)
                 .overlay(Color.black.opacity(out ? 0.45 : (1 - squeeze) * 0.35))
@@ -227,7 +227,7 @@ private struct MangaSpineBook: View {
     /// Built only while the book is out: a wall of books would otherwise hold a wall of covers.
     @ViewBuilder private var cover: some View {
         if out {
-            Color.clear.overlay { ShelfCover(cover: entry.cover) }
+            Color.clear.overlay { ShelfCover(entry: entry) }
                 .overlay(alignment: .topLeading) { if entry.newChapters > 0 { MangaRibbon() } }
                 .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                 .shadow(color: .black.opacity(0.5), radius: 10, x: 3, y: 4)
@@ -252,7 +252,7 @@ private struct MangaSpineFace: View {
         .frame(width: size.width, height: size.height)
         .overlay(alignment: .bottom) {
             Color.clear.frame(width: thumb, height: thumb * 1.3)
-                .overlay { ShelfCover(cover: entry.cover, small: true) }
+                .overlay { ShelfCover(entry: entry, small: true) }
                 .clipShape(RoundedRectangle(cornerRadius: 1.5))
                 .padding(.bottom, 6)
         }

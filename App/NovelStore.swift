@@ -914,20 +914,23 @@ enum NovelPageColor: String, CaseIterable, Identifiable {
 /// A book cover from its source (with the headers it asks for); a titled placeholder when it has none.
 struct NovelCover: View {
     let book: NovelBook
+    /// The address that gave no picture: the drawn cover stands in until the card comes back on screen and asks again.
+    @State private var broken: URL?
     var body: some View {
         Group {
-            if let request = book.coverRequest {
-                PosterImage(url: request.url, headers: request.headers, symbol: "book.closed")
+            if let request = book.coverRequest, broken != request.url {
+                PosterImage(url: request.url, headers: request.headers, symbol: "book.closed", onFailure: { broken = request.url })
             } else {
                 #if os(tvOS)
                 // As one picture: the card button lifts the first image in its label, and a cover drawn from shapes and
                 // text stayed flat under focus, so the book didn't look selected.
-                TVCoverImage(image: NovelPlainCover.picture(title: book.name, author: book.author))
+                TVCoverImage(image: DrawnCover.picture(title: book.name, author: book.author))
                 #else
-                NovelPlainCover(title: book.name, author: book.author)
+                DrawnCover(title: book.name, author: book.author)
                 #endif
             }
         }
+        .onDisappear { broken = nil }
         // An audiobook (#1130) is told from the text of the same title by a headphones mark.
         .coverOverlay(alignment: .bottomTrailing) {
             if book.isAudio {
@@ -937,58 +940,6 @@ struct NovelCover: View {
             }
         }
     }
-}
-
-/// A cover drawn for books without one: the title on a tinted board, as printed spines are.
-struct NovelPlainCover: View {
-    let title: String
-    let author: String
-    /// The board alone, for a hero that has the title beside it.
-    var wordless = false
-    /// From the title's characters, so a book keeps its colour (hashValue changes every launch).
-    private var hue: Double { Double(title.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 3600 } % 360) / 360 }
-    var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            ZStack(alignment: .topLeading) {
-                LinearGradient(colors: [Color(hue: hue, saturation: 0.35, brightness: 0.42), Color(hue: hue, saturation: 0.45, brightness: 0.26)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                if !wordless {
-                    Rectangle().fill(.white.opacity(0.10)).frame(width: max(2, width * 0.035)).padding(.leading, width * 0.07)
-                    VStack(alignment: .leading, spacing: width * 0.05) {
-                        Text(ContentText.display(title)).font(.system(size: max(10, width * 0.13), weight: .bold, design: .serif)).lineLimit(4).minimumScaleFactor(0.6)
-                        if !author.isEmpty { Text(ContentText.display(author)).font(.system(size: max(8, width * 0.08))).lineLimit(1).opacity(0.75) }
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.leading, width * 0.17).padding(.trailing, width * 0.08).padding(.top, width * 0.14)
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    @MainActor private static var pictures: [String: CGImage] = [:]
-
-    /// The whole cover as a picture, for shelves and grids. Kept, as a card asks for it at every redraw.
-    @MainActor static func picture(title: String, author: String) -> CGImage? {
-        let key = title + "\n" + author
-        if let kept = pictures[key] { return kept }
-        let renderer = ImageRenderer(content: NovelPlainCover(title: title, author: author).frame(width: 260, height: 390))
-        renderer.scale = 2
-        guard let image = renderer.cgImage else { return nil }
-        if pictures.count >= 60 { pictures.removeAll() }
-        pictures[key] = image
-        return image
-    }
-
-    #if os(tvOS)
-    /// Its colours as a picture, for the hero of a page whose book or comic has no cover: an empty hero was a black screen.
-    @MainActor static func board(for title: String) -> CGImage? {
-        let renderer = ImageRenderer(content: NovelPlainCover(title: title, author: "", wordless: true).frame(width: 600, height: 800))
-        renderer.scale = 1
-        return renderer.cgImage
-    }
-    #endif
 }
 
 /// A cover with its title and a detail line under it, for shelves and grids.

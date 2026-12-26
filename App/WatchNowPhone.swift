@@ -632,7 +632,7 @@ struct WatchNowPhoneCover: View {
             Color.clear.aspectRatio(landscape ? 16.0 / 9 : 2.0 / 3, contentMode: .fit)
                 .overlay {
                     if let comic {
-                        MangaCover(source: comic.sourceKey, url: comic.cover)
+                        MangaCover(source: comic.sourceKey, url: comic.cover, title: comic.title, author: comic.subtitle)
                     } else if let book {
                         NovelCover(book: book)
                     } else {
