@@ -96,6 +96,7 @@
 		16536616AB5925EE972A79C5 /* NovelReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3EB3627A26DB28A92F4EEF /* NovelReaderView.swift */; };
 		168AFF1BC3A4388140D7E9A8 /* WidgetProviders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C01002953B5F8869DF7A250 /* WidgetProviders.swift */; };
 		169F78DD7FDAF5ACA6586AC1 /* MPVPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10A9BDBB5F2ADC03DBEE5891 /* MPVPlayback.swift */; };
+		16BDC4AAEFD4BD0F9F282675 /* StoreStage.html in Resources */ = {isa = PBXBuildFile; fileRef = EE3D13A2C7819B031BAA7479 /* StoreStage.html */; };
 		16E171D470C0026F29F5AC17 /* FeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F2BA43C3F49D3466F213BF9 /* FeedView.swift */; };
 		170D550EA6C0E2DFFFCDDCCC /* MusicRadioViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0845DD3D38F2BCAC141055D2 /* MusicRadioViews.swift */; };
 		173879DE576A89D15B592E60 /* SourceVariablesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 181339ADD649EDEED644E9F7 /* SourceVariablesView.swift */; };
@@ -867,6 +868,7 @@
 		C7C6643BBE2E7B1B594B2F8D /* ReadingReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416AE3A63C04AAAD4066BED5 /* ReadingReporter.swift */; };
 		C8024841462ADC780DB0058C /* DiscoverTrailer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74376E0596FEAF3CE3FBE7C8 /* DiscoverTrailer.swift */; };
 		C80E00324967BCF305015D73 /* MusicChannelsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78A0CA832D7024E3E3ECF93C /* MusicChannelsPage.swift */; };
+		C828353CF99A33611339EED1 /* StoreStage.mov in Resources */ = {isa = PBXBuildFile; fileRef = C9336EF1678BCC468C133ECD /* StoreStage.mov */; };
 		C882D6507605A78EBF93D058 /* NovelTurnEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3474A521121A5AB582A5ACEC /* NovelTurnEffect.swift */; };
 		C8A1EF9EDC781FABEC873213 /* TraktAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D353DE6936BBA25B42F575 /* TraktAccountView.swift */; };
 		C8EA1DEAEB9C27907267F5AF /* ActivityPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9878FC903D69428BBD17AC97 /* ActivityPage.swift */; };
@@ -1519,6 +1521,7 @@
 		C4DDAB73D2F333E15F67ABF7 /* ShelfVolume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfVolume.swift; sourceTree = "<group>"; };
 		C8137F83FB79797E8895749A /* FestivalHero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FestivalHero.swift; sourceTree = "<group>"; };
 		C8664043685926E7CAEDD2E1 /* YingxiaWidgets-macOS.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "YingxiaWidgets-macOS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C9336EF1678BCC468C133ECD /* StoreStage.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = StoreStage.mov; sourceTree = "<group>"; };
 		CA738077D1171C79E4DF230C /* SourceSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceSelection.swift; sourceTree = "<group>"; };
 		CA8EF63ED19CCE37F3536DDC /* WatchNowPreload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchNowPreload.swift; sourceTree = "<group>"; };
 		CB0A36B1CE4A39AEDB3A3A80 /* AppLockViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockViews.swift; sourceTree = "<group>"; };
@@ -1567,6 +1570,7 @@
 		EC43421CD9C5C23AE1C44EF3 /* MusicSongPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSongPicker.swift; sourceTree = "<group>"; };
 		ED1B3D1CF77113CD708A6A19 /* DriveAccessViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveAccessViews.swift; sourceTree = "<group>"; };
 		EDA3D261D268813DF5C90B82 /* DiscoverTVLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverTVLayout.swift; sourceTree = "<group>"; };
+		EE3D13A2C7819B031BAA7479 /* StoreStage.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = StoreStage.html; sourceTree = "<group>"; };
 		EEDD543123EC4CA60846E61E /* AudienceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudienceViews.swift; sourceTree = "<group>"; };
 		EEDDAC928E6A409C758FC823 /* ProgrammeCatchupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgrammeCatchupView.swift; sourceTree = "<group>"; };
 		F1B927CC6ECB2F8BDFB22287 /* JavaHost */ = {isa = PBXFileReference; lastKnownFileType = folder; name = JavaHost; path = build/JavaHost; sourceTree = SOURCE_ROOT; };
@@ -1659,6 +1663,7 @@
 			isa = PBXGroup;
 			children = (
 				ADB3063A14E368A71892DCEE /* Assets.xcassets */,
+				EE3D13A2C7819B031BAA7479 /* StoreStage.html */,
 			);
 			name = macOS;
 			path = Config/macOS;
@@ -1688,6 +1693,7 @@
 			children = (
 				F25432F6424C7931768C7B6F /* Assets.xcassets */,
 				3C95AF876ECA5A35824263D7 /* PrivacyInfo.xcprivacy */,
+				C9336EF1678BCC468C133ECD /* StoreStage.mov */,
 			);
 			name = tvOS;
 			path = Config/tvOS;
@@ -2423,6 +2429,7 @@
 				6B940ABF210E7EE756826526 /* OpenJDK-assembly-exception.txt in Resources */,
 				3E3FA848D0BF2855FEAE2577 /* OpenJDK.txt in Resources */,
 				3BE24A3F4D4DED139056CC1B /* PrivacyInfo.xcprivacy in Resources */,
+				C828353CF99A33611339EED1 /* StoreStage.mov in Resources */,
 				58C0162322E0B17F1652E0AD /* ThirdPartyNotices.txt in Resources */,
 				98A0CBECF27EE28054D96B01 /* Unicorn-GPL2.txt in Resources */,
 				24A10F4DDF5D0BC9B37A66DB /* Unicorn-LGPL2.txt in Resources */,
@@ -2462,6 +2469,7 @@
 				635ADE133C7284D6EF1677C8 /* OpenJDK.txt in Resources */,
 				4861B86C4B02394CE7FF3DC0 /* PythonHost in Resources */,
 				8EB7EB5EBBC543C38958F165 /* ScriptHost in Resources */,
+				16BDC4AAEFD4BD0F9F282675 /* StoreStage.html in Resources */,
 				45ECD9E8EE6888748AC6D46E /* ThirdPartyNotices.txt in Resources */,
 				82E7112F0FCDD1CEB5A40E59 /* Unicorn-GPL2.txt in Resources */,
 				6B8A35576F3B6D86ACA87047 /* Unicorn-LGPL2.txt in Resources */,
