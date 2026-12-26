@@ -161,6 +161,7 @@
 		244599B72C5E851687E34C86 /* WidgetGalleryQA.swift in Sources */ = {isa = PBXBuildFile; fileRef = E98CB2995EAD5C41DF54D91B /* WidgetGalleryQA.swift */; };
 		2492B8A78FE5DE90D1389ACE /* AppIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5194EB255D269658DD7A81E3 /* AppIcons.xcassets */; };
 		24A10F4DDF5D0BC9B37A66DB /* Unicorn-LGPL2.txt in Resources */ = {isa = PBXBuildFile; fileRef = 77D75493765469B6134467AE /* Unicorn-LGPL2.txt */; };
+		24E3C9067039F846004888F8 /* BookPageLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D69CD2EBB665E97A6D5E174 /* BookPageLayout.swift */; };
 		2548DA43650D4B4BD4D544C5 /* FestivalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12B8D62F260DCB137F4101A1 /* FestivalViews.swift */; };
 		255C64CDFFBEE99EEEA11AA6 /* JNA-Apache2.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8320284C7FB9590C44BA7102 /* JNA-Apache2.txt */; };
 		258513905B8336B6D2B6BE58 /* WidgetControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCE883356758394A875031DE /* WidgetControls.swift */; };
@@ -728,6 +729,7 @@
 		A3864E80F4530D0693081954 /* NovelAISpeechSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0841330BB334D04EFA822CB9 /* NovelAISpeechSettingsView.swift */; };
 		A3AA99498D2C583BF86E0A0C /* FeedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 564BED587ACB076000EB60DD /* FeedStore.swift */; };
 		A3C558411F207AF3FD265933 /* MusicLikedArtistsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33080E5A7749F1DDC6A5C232 /* MusicLikedArtistsView.swift */; };
+		A4127566D854962CD2D2CC23 /* BookPageLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D69CD2EBB665E97A6D5E174 /* BookPageLayout.swift */; };
 		A5E63AF1F7827350BD216E64 /* AgentNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C0A4337B3C41F3EC6A8718 /* AgentNavigation.swift */; };
 		A5F2F082252FE26F51D49E3F /* ShelfVolume.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4DDAB73D2F333E15F67ABF7 /* ShelfVolume.swift */; };
 		A67B63E00D775906EFA92E69 /* MusicSoundController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0993E87C795EC623556B42 /* MusicSoundController.swift */; };
@@ -1049,6 +1051,7 @@
 		F598927F3575AD0023E1AD96 /* MusicChannelsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78A0CA832D7024E3E3ECF93C /* MusicChannelsPage.swift */; };
 		F5B7489C3A541C765B0A262C /* MusicOwnSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F4275BE17F472757F36B9C /* MusicOwnSettings.swift */; };
 		F5C1BA900848240FECE2EDAB /* StateViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB900D01D10F44A858FB96D1 /* StateViews.swift */; };
+		F5C9940EECDD90B9EB64FFAC /* BookPageLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D69CD2EBB665E97A6D5E174 /* BookPageLayout.swift */; };
 		F5F92EF7AFCA773D9FF85A8A /* OpenJDK-assembly-exception.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4EF42E1957EFE569C0D2CF7D /* OpenJDK-assembly-exception.txt */; };
 		F60FA8BD8E8772656C83D06F /* FollowNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95DB1AA366B7EA9EAC5D9590 /* FollowNotifications.swift */; };
 		F619534F102FC9D165F900C9 /* NovelQA.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF046FB7D8F99B3EC47C9069 /* NovelQA.swift */; };
@@ -1418,6 +1421,7 @@
 		8C5AB58ECA34E84E70A20906 /* PluginSignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginSignInView.swift; sourceTree = "<group>"; };
 		8C9D4846ECBCA678E513336F /* NovelReadAloudPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NovelReadAloudPanel.swift; sourceTree = "<group>"; };
 		8CB1FA4BB4990588B428781E /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
+		8D69CD2EBB665E97A6D5E174 /* BookPageLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookPageLayout.swift; sourceTree = "<group>"; };
 		8E4F8CACD4EF5F02FF77528D /* MediaBadgeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaBadgeViews.swift; sourceTree = "<group>"; };
 		8EA338728EE21139C4338309 /* AppShortcuts.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = AppShortcuts.strings; path = ja.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		8F8B622158A1421589256C8B /* LiveChannelSlide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveChannelSlide.swift; sourceTree = "<group>"; };
@@ -1733,6 +1737,7 @@
 				D7B1CEF969E4F3D3301A8D61 /* BilibiliCastController.swift */,
 				E0A2914C1B5B5ABA5F4B25A7 /* BilibiliMark.swift */,
 				57363D217E83F0E69B2DF678 /* BilibiliViews.swift */,
+				8D69CD2EBB665E97A6D5E174 /* BookPageLayout.swift */,
 				18B82FFB3CE470652D8AF55C /* BookshelfStage.swift */,
 				A4EB0D74F8DB73E33CC129F8 /* CacheSettingsView.swift */,
 				C093554D3863FDB5D2E832B5 /* CatalogDanmakuView.swift */,
@@ -2849,6 +2854,7 @@
 				4FF55220DBC7080B2E95C5A8 /* BilibiliCastController.swift in Sources */,
 				16517407D53F4E6410E93AC7 /* BilibiliMark.swift in Sources */,
 				F8FDE07CCDA81CE83CEAB4B9 /* BilibiliViews.swift in Sources */,
+				F5C9940EECDD90B9EB64FFAC /* BookPageLayout.swift in Sources */,
 				E10935EEEB62063BAD573A24 /* BookshelfStage.swift in Sources */,
 				19D2D88AB805DCF59BA312D6 /* CacheSettingsView.swift in Sources */,
 				E0832AB8995164BECCE1DEDA /* CatPawSignInView.swift in Sources */,
@@ -3202,6 +3208,7 @@
 				DBC3CE787002095C1BA56C84 /* BilibiliCastController.swift in Sources */,
 				2F95C18CB44C1D8FFD03583F /* BilibiliMark.swift in Sources */,
 				DC9FE649E0C2DA0F156FD876 /* BilibiliViews.swift in Sources */,
+				A4127566D854962CD2D2CC23 /* BookPageLayout.swift in Sources */,
 				568DA4BE9A681AEAFFCB3912 /* BookshelfStage.swift in Sources */,
 				1903E9CDD9B2628A63C19FF3 /* CacheSettingsView.swift in Sources */,
 				5FD01522B8D935B4CF540C64 /* CatPawSignInView.swift in Sources */,
@@ -3518,6 +3525,7 @@
 				BFCFF64AE36615F3BAE33874 /* BilibiliCastController.swift in Sources */,
 				BE6FB2873A21222464CED1D8 /* BilibiliMark.swift in Sources */,
 				DE1271B46C765F148A18E322 /* BilibiliViews.swift in Sources */,
+				24E3C9067039F846004888F8 /* BookPageLayout.swift in Sources */,
 				0BD00FA5D69727BA66862736 /* BookshelfStage.swift in Sources */,
 				99DDB54D60A36E748D5E8C73 /* CacheSettingsView.swift in Sources */,
 				616DE5FBCAE2BD0044BD32AA /* CatPawSignInView.swift in Sources */,
