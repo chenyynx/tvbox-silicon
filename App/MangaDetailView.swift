@@ -934,7 +934,7 @@ struct MangaDetailView: View {
         #endif
         .toolbar { ToolbarItem(placement: .primaryAction) { moreMenu } }
         .animation(.smooth(duration: 0.3), value: details != nil)
-        .task(id: coverURL) { await loadHeroCover() }
+        .task(id: coverURL + (details == nil ? "" : "|")) { await loadHeroCover() }
     }
     private static let chaptersID = "chapters"
 
@@ -1183,9 +1183,7 @@ struct MangaDetailView: View {
         if !coverURL.isEmpty, let data = try? await MangaImages.shared.data(source: comic.sourceKey, url: coverURL, kind: .cover) {
             decoded = await MangaDecodeGate.shared.decode(foreground: true) { MangaImages.bitmap(data, width: 1100) }
         }
-        #if os(tvOS)
-        if decoded == nil, details != nil, !Task.isCancelled { decoded = NovelPlainCover.board(for: current.title) }
-        #endif
+        if decoded == nil, details != nil, !Task.isCancelled { decoded = DrawnCover.picture(title: current.title, author: current.subtitle) }
         #if !os(tvOS)
         // A comic without a cover still has a page and a button of some colour.
         if decoded == nil, heroTint == nil { heroTint = .plain }

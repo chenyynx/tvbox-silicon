@@ -116,7 +116,7 @@ struct MangaFeatured: View {
         .task(id: inScene ? shown?.id : nil) {
             guard inScene, let shown else { page.scene = nil; return }
             if let tint = sceneTints[shown.id] { page.scene = tint; return }
-            if let image = await shown.cover.image(), !Task.isCancelled, sceneTints[shown.id] == nil { page.scene = MangaTint.main(image) }
+            if let image = await shown.cover.image() ?? shown.drawn, !Task.isCancelled, sceneTints[shown.id] == nil { page.scene = MangaTint.main(image) }
         }
         .onChange(of: shown.flatMap { sceneTints[$0.id] }) { _, tint in if inScene, let tint { page.scene = tint } }
         #endif
@@ -134,7 +134,8 @@ struct MangaFeatured: View {
     /// asks a source for nothing.
     private func settle() async {
         guard let comic = shown else { return }
-        if let tint = await MangaTints.tint(comic.cover), !Task.isCancelled { page.tint = tint }
+        let tint = await MangaTints.tint(comic.cover) ?? DrawnCover.Cloth.of(comic.title).ground
+        if !Task.isCancelled { page.tint = tint }
         if scores[comic.id] == nil, let book = comic.scored, let score = await BangumiScore.value(book), !Task.isCancelled {
             withAnimation(.easeOut(duration: 0.3)) { scores[comic.id] = score }
         }
@@ -381,7 +382,7 @@ struct MangaFeatured: View {
     @ViewBuilder private func card(_ comic: ShelfVolume, at: Int) -> some View {
         #if os(tvOS)
         RouteLink { destination(comic) } label: {
-            Color.clear.aspectRatio(2.0 / 3.0, contentMode: .fit).overlay { ShelfCover(cover: comic.cover) }
+            Color.clear.aspectRatio(2.0 / 3.0, contentMode: .fit).overlay { ShelfCover(entry: comic) }
         }
         .cardButton()
         .focused($focused, equals: comic.id)
@@ -435,7 +436,7 @@ private struct MangaFeatureCover: View {
                 if let glow { Image(decorative: glow, scale: 1).resizable().interpolation(.high).scaledToFill() }
             } else {
                 ZStack {
-                    ShelfCover(cover: comic.cover)
+                    ShelfCover(entry: comic)
                     if let sharp { Image(decorative: sharp, scale: 1).resizable().scaledToFill().transition(.opacity) }
                 }
             }
@@ -443,7 +444,7 @@ private struct MangaFeatureCover: View {
         .clipped()
         .task(id: near) {
             if soft {
-                if glow == nil, let image = await comic.cover.image() { glow = MangaDetailBackdrop.glow(image) }
+                if glow == nil, let image = await comic.cover.image() ?? comic.drawn { glow = MangaDetailBackdrop.glow(image) }
                 return
             }
             guard near else { sharp = nil; return }
