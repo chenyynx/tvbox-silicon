@@ -613,6 +613,7 @@ import TVCore
         shelf.insert(entry, at: 0)
         saveShelf(deferDiskWrite: deferDiskWrite)
         ReadingReporter.shared.read(.init(book), part: String(chapter.index), chapter: chapter.index, of: count)
+        BangumiSync.shared.read(.init(book), part: String(chapter.index), finished: position >= 0.9) { .init(chapter, in: chapters, finished: position >= 0.9) }
     }
 
     // The check belongs to the shelf, so opening the full grid does not cancel the remaining books.

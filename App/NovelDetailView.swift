@@ -359,6 +359,7 @@ struct NovelDetailView: View {
                 let length = [readable.isEmpty ? nil : L10n.text("%lld chapters", readable.count), words, updated.map { L10n.text("Updated %@", $0) }].compactMap { $0 }
                 Text(length.isEmpty ? " " : length.joined(separator: " · ")).lineLimit(1).foregroundStyle(.secondary)
             }
+            BangumiLine(book: .init(current))
         }
         .font(wide ? BookPage.facts : .subheadline)
     }
@@ -458,6 +459,7 @@ struct NovelDetailView: View {
                     Text(ContentText.display(current.name)).font(.system(size: 60, weight: .bold, design: .serif)).lineLimit(2).minimumScaleFactor(0.6)
                         .shadow(color: .black.opacity(0.4), radius: 12)
                     if !facts.isEmpty { Text(facts).font(.callout.weight(.medium)).lineLimit(1).opacity(0.75) }
+                    BangumiLine(book: .init(current))
                     if !current.intro.isEmpty {
                         Text(ContentText.display(current.intro.trimmingCharacters(in: .whitespacesAndNewlines))).font(.callout).lineSpacing(4).lineLimit(4)
                             .opacity(0.85).frame(maxWidth: 1150, alignment: .leading)
