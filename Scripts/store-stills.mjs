@@ -1,5 +1,5 @@
-// The store's things as cut-out pictures (App/Assets.xcassets/Store), and the shirts turning round for Apple TV
-// (Config/tvOS/store-*-turn.mov, HEVC with alpha), after a change in website/src/store. Needs Google Chrome, ffmpeg and the
+// The store's things as cut-out pictures (App/Assets.xcassets/Store), and the stage filmed for Apple TV
+// (Config/tvOS/StoreStage.mov), after a change in website/src/store. Needs Google Chrome, ffmpeg and the
 // website's packages (npm ci in website): node Scripts/store-stills.mjs
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -29,13 +29,10 @@ try {
     writeFileSync(join(folder, "Contents.json"), JSON.stringify({ images: [{ filename: `store-${name}.png`, idiom: "universal" }], info: { author: "xcode", version: 1 } }, null, 2) + "\n");
   }
   writeFileSync(resolve(root, "App/Assets.xcassets/Store/Contents.json"), JSON.stringify({ info: { author: "xcode", version: 1 } }, null, 2) + "\n");
-  for (const name of ["shirt", "bundle"]) {
-    for (let from = 0; from < 240; from += 20) {
-      const pictures = await ask(`turning.${name}(${from})`);
-      pictures.forEach((picture, i) => writeFileSync(join(work, `${name}-${String(from + i).padStart(3, "0")}.png`), Buffer.from(picture.split(",")[1], "base64")));
-    }
-    execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", "60", "-i", join(work, `${name}-%03d.png`), "-vf", "scale=out_color_matrix=bt709,format=bgra", "-c:v", "hevc_videotoolbox", "-alpha_quality", "0.9", "-b:v", "3M", "-tag:v", "hvc1", "-color_primaries", "bt709", "-color_trc", "iec61966-2-1", "-colorspace", "bt709", "-movflags", "+faststart", resolve(root, `Config/tvOS/store-${name}-turn.mov`)]);
-  }
+  let frames = 0;
+  for (let some; (some = await ask("more()"))?.length; ) for (const picture of some) writeFileSync(join(work, `film-${String(frames++).padStart(4, "0")}.jpg`), Buffer.from(picture.split(",")[1], "base64"));
+  if (frames !== 1080) throw new Error(`${frames} pictures for the film`);
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", "60", "-i", join(work, "film-%04d.jpg"), "-vf", "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p10le", "-c:v", "libx265", "-preset", "slow", "-crf", "16", "-x265-params", "keyint=30:log-level=error:aq-mode=3", "-tag:v", "hvc1", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", resolve(root, "Config/tvOS/StoreStage.mov")]);
   console.log(Object.keys(made).join(", "));
 } finally {
   chrome.kill();

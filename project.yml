@@ -496,10 +496,8 @@ targets:
       - path: Config/AppIcons.xcassets
       - path: Config/tvOS/PrivacyInfo.xcprivacy
         buildPhase: resources
-      # The store's shirts turning round (Scripts/store-stills.mjs).
-      - path: Config/tvOS/store-shirt-turn.mov
-        buildPhase: resources
-      - path: Config/tvOS/store-bundle-turn.mov
+      # The store's stage, filmed (Scripts/store-stills.mjs).
+      - path: Config/tvOS/StoreStage.mov
         buildPhase: resources
     postBuildScripts:
       - name: Embed on-device Java runtime

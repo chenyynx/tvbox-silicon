@@ -10,9 +10,8 @@ import AVFoundation
 
 // MARK: The store
 // Pro, the T-shirt, and both together, hanging on a line. On iPhone and iPad it is a 3D stage (website/src/store, drawn
-// by ThreeRT; on the Mac a web view draws the same stage): the cloth can be pulled, turned round and looked at up close. On
-// Apple TV, and in a build without ThreeRT, it is pictures of the same things (Scripts/store-stills.mjs), which Apple TV
-// turns round. Pro is sold on
+// by ThreeRT; on the Mac a web view draws the same stage): the cloth can be pulled, turned round and looked at up close.
+// Apple TV plays a film of that stage, and a build without ThreeRT has pictures of the same things (Scripts/store-stills.mjs). Pro is sold on
 // ifdian; the others can't be bought yet, only wished for (StoreWishes).
 
 enum StoreItem: Int, CaseIterable, Identifiable {
@@ -121,7 +120,13 @@ struct StoreView: View {
                 StorePictures(item: item)
             }
             #else
-            StorePictures(item: item, turned: turned)
+            if let film = FilmedStage.film, !broken {
+                FilmedStage(film: film, item: item, turned: turned, still: still, ready: { ready = true }, failed: { broken = true })
+                    .opacity(ready ? 1 : 0).animation(.easeOut(duration: 0.35), value: ready)
+                    .ignoresSafeArea().accessibilityHidden(true)
+            } else {
+                StorePictures(item: item)
+            }
             #endif
             words
         }
@@ -135,9 +140,10 @@ struct StoreView: View {
         }
         .task(id: wishes) { await sendWishes() }
         #if DEBUG
-        // QA: `-qaStoreItem <n>` starts at that one, `-qaStoreWish 1` wishes for it.
+        // QA: `-qaStoreItem <n>` starts at that one, `-qaStoreWish 1` wishes for it, `-qaStoreTour 1` goes to the last and back.
         .task {
             if let start = UserDefaults.standard.string(forKey: "qaStoreItem").flatMap(Int.init).flatMap(StoreItem.init(rawValue:)) { item = start }
+            if UserDefaults.standard.bool(forKey: "qaStoreTour") { for by in [1, 1, -1, -1] where (try? await Task.sleep(for: .seconds(by == -1 ? 4 : 8))) != nil { go(by) } }
             guard UserDefaults.standard.bool(forKey: "qaStoreWish"), (try? await Task.sleep(for: .seconds(3))) != nil, !wanted else { return }
             wish()
         }
@@ -161,7 +167,7 @@ struct StoreView: View {
     private var waits: Bool { turnsItself && turnable && item != .pro && !held && !closer && !still && shows }
     private var turnable: Bool {
         #if os(tvOS)
-        true
+        ready && !broken
         #else
         in3D && ready
         #endif
@@ -234,18 +240,30 @@ struct StoreView: View {
                 Text(L10n.text("Pull it, or swipe to see the next one")).font(.system(size: Self.small, weight: .medium)).multilineTextAlignment(.center)
                     .opacity(0.7).padding(.bottom, 14).transition(.opacity)
             }
-            // Over the buttons, so that a longer one grows upwards and they stay where they are.
-            Text(item.note).font(.system(size: Self.small, weight: .medium)).multilineTextAlignment(.center).contentTransition(.opacity).opacity(closer ? 0 : 0.8)
-                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 420).padding(.bottom, 18)
-            #if !os(tvOS)
+            #if os(tvOS)
+            // The code to scan is taller than a button: beside the card, not over it.
+            VStack(spacing: 0) { note; offer }
+                .frame(maxWidth: .infinity, alignment: scans ? .trailing : .center)
+                .id(scans).transition(.opacity)
+            #else
+            note
             controls.padding(.bottom, 18)
-            #endif
             offer
+            #endif
         }
         .foregroundStyle(item.ink)
         .padding(.horizontal, Self.edge).padding(.top, 12).padding(.bottom, 16)
         .animation(.easeOut(duration: 0.25), value: closer)
         .animation(.easeOut(duration: 0.4), value: hintSeen)
+    }
+    #if os(tvOS)
+    private var scans: Bool { item.shop != nil && accounts.proAvailable && !(item == .pro && accounts.isLifetime) }
+    #endif
+
+    /// Over the buttons, so that a longer one grows upwards and they stay where they are.
+    private var note: some View {
+        Text(item.note).font(.system(size: Self.small, weight: .medium)).multilineTextAlignment(.center).contentTransition(.opacity).opacity(closer ? 0 : 0.8)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 420).padding(.bottom, 18)
     }
 
     /// Buys it, or wishes for it while it can't be bought.
@@ -322,7 +340,6 @@ struct StoreView: View {
 /// The same line with pictures on it, moving along as the choice does.
 private struct StorePictures: View {
     let item: StoreItem
-    var turned = false
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var sway = 0.0
 
@@ -339,7 +356,7 @@ private struct StorePictures: View {
                 .stroke(item.line, style: StrokeStyle(lineWidth: max(2, side * 0.005), lineCap: .round))
                 ForEach(StoreItem.allCases) { each in
                     let far = Double(each.rawValue - item.rawValue)
-                    picture(each).frame(width: side, height: side)
+                    Image(each.picture).resizable().scaledToFit().frame(width: side, height: side)
                         .rotationEffect(.degrees(each == item ? sway : 0), anchor: UnitPoint(x: 0.5, y: 0.032))
                         .rotation3DEffect(.degrees(far * 55), axis: (0, 1, 0), perspective: 0.4)
                         .position(x: room.size.width / 2 + far * max(side, room.size.width * 0.62), y: top + side / 2)
@@ -352,76 +369,107 @@ private struct StorePictures: View {
         .onAppear(perform: swing)
         .onChange(of: item) { swing() }
     }
-    @ViewBuilder private func picture(_ each: StoreItem) -> some View {
-        #if os(tvOS)
-        if each != .pro, let clip = Bundle.main.url(forResource: "store-\(each)-turn", withExtension: "mov") {
-            TurningPicture(clip: clip, picture: each.picture, here: each == item, turned: turned)
-        } else {
-            Image(each.picture).resizable().scaledToFit()
-        }
-        #else
-        Image(each.picture).resizable().scaledToFit()
-        #endif
-    }
     private func swing() {
         guard !still else { return }
         withAnimation(.linear(duration: 0.01)) { sway = 7 } completion: { withAnimation(.interpolatingSpring(stiffness: 38, damping: 2.6)) { sway = 0 } }
     }
 }
 
+// MARK: The 3D stage
+
 #if os(tvOS)
-/// A thing that turns round and back: a clip of the 3D one, two seconds each way, that stands still in between. Its picture
-/// is there until the clip is.
-private struct TurningPicture: UIViewRepresentable {
-    let clip: URL
-    let picture: String
-    let here: Bool
+/// The stage as a film (website/src/store/still.ts): every move there is, one after another. The one that is asked for plays
+/// and stands still at its end. Each starts in a second player over the last one and fades in, so that a press in the middle
+/// of a move doesn't jump; from a thing at rest the two pictures are the same.
+private struct FilmedStage: UIViewRepresentable {
+    static let film = Bundle.main.url(forResource: "StoreStage", withExtension: "mov")
+    let film: URL
+    let item: StoreItem
     let turned: Bool
-    func makeUIView(context: Context) -> Turning { Turning(clip, picture) }
-    func updateUIView(_ view: Turning, context: Context) { view.show(here: here, turned: turned) }
-    static func dismantleUIView(_ view: Turning, coordinator: ()) { view.player.replaceCurrentItem(with: nil) }
+    let still: Bool
+    let ready: @MainActor @Sendable () -> Void
+    let failed: @MainActor @Sendable () -> Void
 
-    final class Turning: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        let player = AVPlayer()
-        private let before: UIImageView
-        private var turned = false, watch: NSKeyValueObservation?
+    func makeUIView(context: Context) -> Stage { Stage(film, ready: ready, failed: failed) }
+    func updateUIView(_ view: Stage, context: Context) { view.show(item, turned: turned, still: still) }
+    static func dismantleUIView(_ view: Stage, coordinator: ()) { view.close() }
 
-        init(_ clip: URL, _ picture: String) {
-            before = UIImageView(image: UIImage(named: picture))
-            super.init(frame: .zero)
-            before.contentMode = .scaleAspectFit
-            before.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            addSubview(before)
-            player.isMuted = true
-            player.preventsDisplaySleepDuringVideoPlayback = false
-            player.replaceCurrentItem(with: AVPlayerItem(url: clip))
-            let layer = layer as! AVPlayerLayer
-            layer.pixelBufferAttributes = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-            layer.player = player
-            watch = layer.observe(\.isReadyForDisplay) { [weak self] layer, _ in
-                guard layer.isReadyForDisplay else { return }
-                Task { @MainActor in self?.before.isHidden = true }
+    /// In pictures, 60 a second.
+    enum Move {
+        static let toShirt = 0..<150, bundleFromShirt = 390..<540, shirtFromBundle = 780..<930, toPro = 930..<1080
+        static func turn(_ item: StoreItem, back: Bool) -> Range<Int>? {
+            switch item {
+            case .pro: nil
+            case .shirt: back ? 150..<270 : 270..<390
+            case .bundle: back ? 540..<660 : 660..<780
             }
         }
-        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-        func show(here: Bool, turned: Bool) {
-            guard here else {
-                if self.turned { self.turned = false; player.pause(); player.seek(to: .zero) }
-                return
+        static func go(from: StoreItem, to: StoreItem) -> Range<Int> {
+            switch to {
+            case .pro: toPro
+            case .shirt: from == .bundle ? shirtFromBundle : toShirt
+            case .bundle: bundleFromShirt
             }
-            guard self.turned != turned else { return }
-            self.turned = turned
-            let half = CMTime(value: 119, timescale: 60)
-            player.currentItem?.forwardPlaybackEndTime = turned ? half : .invalid
-            player.seek(to: turned ? .zero : half, toleranceBefore: .zero, toleranceAfter: .zero) { [player] _ in Task { @MainActor in player.play() } }
+        }
+    }
+
+    final class Screen: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        let player = AVPlayer()
+        init(_ film: URL) {
+            super.init(frame: .zero)
+            player.isMuted = true
+            player.preventsDisplaySleepDuringVideoPlayback = false
+            player.actionAtItemEnd = .pause
+            player.replaceCurrentItem(with: AVPlayerItem(url: film))
+            (layer as! AVPlayerLayer).player = player
+            (layer as! AVPlayerLayer).videoGravity = .resizeAspectFill
+            autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    }
+
+    final class Stage: UIView {
+        private let screens: [Screen]
+        private var front = 0, shown: (item: StoreItem, turned: Bool) = (.pro, false), asked = 0, watches: [NSKeyValueObservation] = []
+
+        init(_ film: URL, ready: @escaping @MainActor @Sendable () -> Void, failed: @escaping @MainActor @Sendable () -> Void) {
+            screens = [Screen(film), Screen(film)]
+            super.init(frame: .zero)
+            for screen in screens { addSubview(screen) }
+            screens[1].alpha = 0
+            watches = [
+                (screens[0].layer as! AVPlayerLayer).observe(\.isReadyForDisplay) { layer, _ in if layer.isReadyForDisplay { Task { @MainActor in ready() } } },
+                screens[0].player.currentItem!.observe(\.status) { item, _ in if item.status == .failed { Task { @MainActor in failed() } } },
+            ]
+        }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+        func close() { watches = []; for screen in screens { screen.player.replaceCurrentItem(with: nil) } }
+
+        func show(_ item: StoreItem, turned: Bool, still: Bool) {
+            let before = shown
+            guard before.item != item || before.turned != turned else { return }
+            shown = (item, turned)
+            guard let move = before.item != item ? Move.go(from: before.item, to: item) : Move.turn(item, back: turned) else { return }
+            asked += 1
+            let mine = asked, next = screens[1 - front], last = screens[front]
+            let start = CMTime(value: CMTimeValue(still ? move.upperBound - 1 : move.lowerBound), timescale: 60)
+            next.player.pause()
+            next.player.currentItem?.forwardPlaybackEndTime = CMTime(value: CMTimeValue(move.upperBound - 1), timescale: 60)
+            next.player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.asked == mine else { return }
+                    self.front = 1 - self.front
+                    self.bringSubviewToFront(next)
+                    if !still { next.player.play() }
+                    next.alpha = 0
+                    UIView.animate(withDuration: 0.2, delay: 0, options: .curveLinear) { next.alpha = 1 } completion: { _ in if self.asked == mine { last.player.pause() } }
+                }
+            }
         }
     }
 }
 #endif
-
-// MARK: The 3D stage
 
 #if os(macOS)
 /// The stage in a web view (website/src/store/page.ts, Config/macOS/StoreStage.html), which has the pointer, the trackpad and,
