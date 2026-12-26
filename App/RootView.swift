@@ -1219,7 +1219,6 @@ private struct MacSettingsCategoryRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
-            .padding(.leading, 10)
             .frame(height: 30)
             .background {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
