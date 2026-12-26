@@ -382,7 +382,7 @@ struct MangaFeatured: View {
     @ViewBuilder private func card(_ comic: ShelfVolume, at: Int) -> some View {
         #if os(tvOS)
         RouteLink { destination(comic) } label: {
-            Color.clear.aspectRatio(2.0 / 3.0, contentMode: .fit).overlay { ShelfCover(entry: comic) }
+            Color.clear.aspectRatio(2.0 / 3.0, contentMode: .fit).overlay { ShelfCover(entry: comic, atOnce: false) }
         }
         .cardButton()
         .focused($focused, equals: comic.id)
@@ -436,7 +436,7 @@ private struct MangaFeatureCover: View {
                 if let glow { Image(decorative: glow, scale: 1).resizable().interpolation(.high).scaledToFill() }
             } else {
                 ZStack {
-                    ShelfCover(entry: comic)
+                    ShelfCover(entry: comic, atOnce: false)
                     if let sharp { Image(decorative: sharp, scale: 1).resizable().scaledToFill().transition(.opacity) }
                 }
             }
