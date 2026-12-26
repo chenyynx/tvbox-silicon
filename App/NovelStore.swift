@@ -1016,6 +1016,7 @@ struct NovelCard: View {
             Color.clear.aspectRatio(2.0 / 3.0, contentMode: .fit)
                 .overlay { NovelCover(book: book) }
                 .coverOverlay(alignment: .topTrailing) { NovelNewChaptersBadge(count: newChapters) }
+                .bangumiScore(.init(book))
             TVCoverCaption(title: ContentText.display(book.name), detail: ContentText.display(detail))
         }
         .accessibilityElement(children: .combine)
@@ -1027,6 +1028,7 @@ struct NovelCard: View {
                 .overlay { NovelCover(book: book) }
                 .posterClip(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(alignment: .topTrailing) { NovelNewChaptersBadge(count: newChapters) }
+                .bangumiScore(.init(book))
                 .zoomCover(cornerRadius: 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text(ContentText.display(book.name)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)

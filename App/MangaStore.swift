@@ -622,6 +622,7 @@ struct MangaCard: View {
                 .overlay { MangaCover(source: comic.sourceKey, url: comic.cover) }
                 .coverOverlay(alignment: .topTrailing) { trailingBadge }
                 .coverOverlay(alignment: .topLeading) { if newChapters > 0 { MangaRibbon() } }
+                .bangumiScore(.init(comic))
             TVCoverCaption(title: comic.title, detail: detail)
         }
         .accessibilityElement(children: .combine)
@@ -636,6 +637,7 @@ struct MangaCard: View {
                 .overlay(alignment: .topLeading) { if newChapters > 0 { MangaRibbon() } }
                 .posterClip(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(alignment: .topTrailing) { trailingBadge }
+                .bangumiScore(.init(comic))
                 .zoomCover(cornerRadius: 10)
             VStack(alignment: .leading, spacing: 2) {
                 Text(comic.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)

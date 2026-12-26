@@ -83,6 +83,8 @@ struct MangaFeatured: View {
     /// What a comic's own page says about it, asked for only once its cover has been on show for a moment.
     @State private var told: [String: Told] = [:]
     struct Told { var status: String?; var blurb: String }
+    @State private var scores: [String: RatingValue] = [:]
+    @State private var sceneTints: [String: MangaTint] = [:]
     #if os(tvOS)
     @FocusState private var focused: String?
     #endif
@@ -113,8 +115,10 @@ struct MangaFeatured: View {
         #if !os(tvOS)
         .task(id: inScene ? shown?.id : nil) {
             guard inScene, let shown else { page.scene = nil; return }
-            if let image = await shown.cover.image(), !Task.isCancelled { page.scene = MangaTint.main(image) }
+            if let tint = sceneTints[shown.id] { page.scene = tint; return }
+            if let image = await shown.cover.image(), !Task.isCancelled, sceneTints[shown.id] == nil { page.scene = MangaTint.main(image) }
         }
+        .onChange(of: shown.flatMap { sceneTints[$0.id] }) { _, tint in if inScene, let tint { page.scene = tint } }
         #endif
         #if DEBUG
         // `-qaMangaFeature <n>`: goes to the nth featured comic.
@@ -131,6 +135,9 @@ struct MangaFeatured: View {
     private func settle() async {
         guard let comic = shown else { return }
         if let tint = await MangaTints.tint(comic.cover), !Task.isCancelled { page.tint = tint }
+        if scores[comic.id] == nil, let book = comic.scored, let score = await BangumiScore.value(book), !Task.isCancelled {
+            withAnimation(.easeOut(duration: 0.3)) { scores[comic.id] = score }
+        }
         guard told[comic.id] == nil else { return }
         try? await Task.sleep(for: .seconds(1.2))
         guard !Task.isCancelled, let answer = await tell(comic), !Task.isCancelled else { return }
@@ -147,13 +154,25 @@ struct MangaFeatured: View {
         let facts = [told?.status, comic.detail.isEmpty ? nil : comic.detail].compactMap { $0 }.joined(separator: " · ")
         return VStack(spacing: Self.wordGap) {
             Text(ContentText.display(comic.title)).font(Self.titleFont).lineLimit(2).minimumScaleFactor(0.8)
-            Text(facts.isEmpty ? " " : facts).font(Self.factFont).foregroundStyle(.secondary).lineLimit(1)
+            factsLine(comic, facts, size: Self.scoreSize).font(Self.factFont).foregroundStyle(.secondary)
             if let blurb = told?.blurb, !blurb.isEmpty { Text(blurb).font(Self.blurbFont).foregroundStyle(.secondary).lineLimit(2) }
         }
         .multilineTextAlignment(.center)
         // As tall for every comic, so turning through them moves nothing under it.
         .frame(height: Self.wordRoom - (blurbless ? Self.blurbRoom : 0), alignment: low ? .bottom : .top)
     }
+    /// Its score, then the facts; as tall without one.
+    private func factsLine(_ comic: ShelfVolume, _ facts: String, size: CGFloat) -> some View {
+        HStack(spacing: size * 0.7) {
+            if let score = scores[comic.id] { RatingBadge(value: score, size: size).foregroundStyle(.primary).transition(.opacity) }
+            Text(facts.isEmpty ? " " : facts).lineLimit(1)
+        }
+    }
+    #if os(tvOS)
+    private static let scoreSize: CGFloat = 24
+    #else
+    private static let scoreSize: CGFloat = 13
+    #endif
     #if os(tvOS)
     private static let titleFont = Font.system(size: 40, weight: .bold), factFont = Font.system(size: 25, weight: .medium), blurbFont = Font.system(size: 25), wordGap: CGFloat = 8, wordRoom: CGFloat = 210, blurbRoom: CGFloat = 62
     #else
@@ -200,7 +219,7 @@ struct MangaFeatured: View {
     }
 
     private func slide(_ comic: ShelfVolume, near: Bool) -> some View {
-        MangaFeatureCover(comic: comic, near: near)
+        MangaFeatureCover(comic: comic, near: near, large: true)
             .frame(width: width, height: heroHeight)
             .overlay(alignment: .top) {
                 // The clock and the bar's buttons stay readable over a light cover.
@@ -249,7 +268,7 @@ struct MangaFeatured: View {
         return ZStack(alignment: .bottomLeading) {
             ZStack(alignment: .topTrailing) {
                 Color.clear
-                MangaSceneArt(comic: comic, near: near, width: art, height: high, fade: Self.ease(to: 0.7), foot: Self.ease(to: 0.6))
+                MangaSceneArt(comic: comic, near: near, width: art, height: high, fade: Self.ease(to: 0.7), foot: Self.ease(to: 0.6)) { sceneTints[comic.id] = $0 }
             }
             .frame(width: page, height: high)
             // The pictures stay where they are and turn into each other under the finger.
@@ -283,7 +302,7 @@ struct MangaFeatured: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(ContentText.display(comic.title)).font(.system(size: width < 900 ? 40 : 54, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
                 .padding(.bottom, 4)
-            Text(facts.isEmpty ? " " : facts).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+            factsLine(comic, facts, size: 15).font(.system(size: 15, weight: .semibold))
             if !blurbless {
                 Text(told?.blurb ?? " ").font(.system(size: 14)).lineSpacing(3).opacity(0.9).lineLimit(2, reservesSpace: true)
             }
@@ -406,6 +425,8 @@ private struct MangaFeatureCover: View {
     let near: Bool
     /// Only its colours, stretched.
     var soft = false
+    /// Across the page: worth a larger picture than the source's.
+    var large = false
     @State private var sharp: CGImage?
     @State private var glow: CGImage?
     var body: some View {
@@ -426,7 +447,12 @@ private struct MangaFeatureCover: View {
                 return
             }
             guard near else { sharp = nil; return }
-            guard sharp == nil, let image = await comic.cover.sharp(width: 1200), !Task.isCancelled else { return }
+            #if os(tvOS)
+            let found = sharp == nil ? await comic.cover.sharp(width: 1200) : nil
+            #else
+            let found = sharp != nil ? nil : large ? await MangaBannerArt.picture(comic) : await comic.cover.sharp(width: 1200)
+            #endif
+            guard let image = found, !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { sharp = image }
         }
     }
@@ -434,26 +460,55 @@ private struct MangaFeatureCover: View {
 #endif
 
 #if !os(tvOS)
-/// A scene's picture. A cover with pixels enough fills its side; a source's small one would only be a blur at that size, so
-/// it lends its shapes and colours, softened, and stands in front of them as sharp as it is.
+/// A banner's picture: the source's cover when it is large enough to fill one, else Bangumi's larger one of the same book, else
+/// the source's enlarged smoothly. Every book's banner looks alike whatever its source keeps.
+@MainActor private enum MangaBannerArt {
+    /// Fewer than this across looks coarse at that size.
+    private static let enough = 560
+
+    static func picture(_ comic: ShelfVolume) async -> CGImage? {
+        var found = await comic.cover.sharp(width: 1400)
+        if found == nil { found = await comic.cover.image() }
+        if let found, found.width >= enough { return found }
+        let own = found?.width ?? 0
+        if let book = comic.scored, BangumiSync.covers(book), RatingSites.isOn(.bangumi), !Task.isCancelled,
+           let url = try? await BangumiClient.shared.subject(book)?.cover,
+           let larger = await PosterPalette.image(url, pixels: 2000), larger.height > larger.width, larger.width * 3 > own * 4 { return larger }
+        guard let found, !Task.isCancelled else { return nil }
+        return await enlarge(found)
+    }
+
+    /// Once, away from the main thread: stretched as it is, a small cover shows its pixels.
+    private static func enlarge(_ image: CGImage) async -> CGImage? {
+        await Task.detached(priority: .userInitiated) {
+            let source = CIImage(cgImage: image), by = 1000 / max(source.extent.width, 1)
+            guard by > 1 else { return image }
+            let large = source.clampedToExtent().applyingFilter("CINoiseReduction", parameters: ["inputNoiseLevel": 0.03, "inputSharpness": 0.3])
+                .cropped(to: source.extent)
+                .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: by, kCIInputAspectRatioKey: 1])
+            let area = large.extent.insetBy(dx: 2, dy: 2).integral
+            return CIContext(options: [.cacheIntermediates: false]).createCGImage(large, from: area) ?? image
+        }.value
+    }
+}
+
+/// A wide page's banner picture, filling its side and melting into the page.
 private struct MangaSceneArt: View {
     let comic: ShelfVolume
     let near: Bool
     let width: CGFloat, height: CGFloat
     let fade: [Gradient.Stop], foot: [Gradient.Stop]
-    @State private var picture: Picture?
-    private struct Picture { let image: CGImage; let soft: CGImage? }
-    /// Fewer than this across can't be drawn over half a page.
-    private static let enough = 560
+    /// The page takes its colour from the picture that is shown.
+    let shown: (MangaTint) -> Void
+    @State private var picture: CGImage?
 
     var body: some View {
         Color.clear.frame(width: width, height: height)
             .overlay(alignment: .top) {
                 if let picture {
                     // A cover's face and name are in its upper part.
-                    Image(decorative: picture.soft ?? picture.image, scale: 1).resizable().interpolation(.high).scaledToFill()
+                    Image(decorative: picture, scale: 1).resizable().interpolation(.high).scaledToFill()
                         .frame(width: width, height: width * 1.5).offset(y: -width * 0.05)
-                        .opacity(picture.soft == nil ? 1 : 0.9)
                         .transition(.opacity)
                 }
             }
@@ -462,38 +517,10 @@ private struct MangaSceneArt: View {
             .mask { LinearGradient(stops: foot, startPoint: .bottom, endPoint: .top) }
             .task(id: near) {
                 guard near else { picture = nil; return }
-                guard picture == nil else { return }
-                var found = await comic.cover.sharp(width: 1400)
-                if found == nil { found = await comic.cover.image() }
-                guard let found, !Task.isCancelled else { return }
-                let soft = found.width < Self.enough ? await Self.soften(found) : nil
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.25)) { picture = Picture(image: found, soft: soft) }
+                guard picture == nil, let found = await MangaBannerArt.picture(comic), !Task.isCancelled else { return }
+                shown(MangaTint.main(found))
+                withAnimation(.easeOut(duration: 0.25)) { picture = found }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if let picture, picture.soft != nil {
-                    let card = min(230, height * 0.42)
-                    Image(decorative: picture.image, scale: 1).resizable().interpolation(.high).scaledToFill()
-                        .frame(width: card, height: card * 1.5)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.5) }
-                        .shadow(color: .black.opacity(0.4), radius: 22, y: 12)
-                        .padding(.trailing, 84).padding(.bottom, 48)
-                        .transition(.opacity)
-                }
-            }
-    }
-
-    /// Blurred once, small, away from the main thread: stretched it is smooth, and moving it blurs nothing again.
-    private static func soften(_ image: CGImage) async -> CGImage? {
-        await Task.detached(priority: .userInitiated) {
-            let source = CIImage(cgImage: image)
-            let by = 240 / max(source.extent.width, 1)
-            let small = source.transformed(by: CGAffineTransform(scaleX: by, y: by))
-            let soft = small.clampedToExtent().applyingGaussianBlur(sigma: 7)
-                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.25]).cropped(to: small.extent.integral)
-            return CIContext(options: [.cacheIntermediates: false]).createCGImage(soft, from: soft.extent)
-        }.value
     }
 }
 #endif

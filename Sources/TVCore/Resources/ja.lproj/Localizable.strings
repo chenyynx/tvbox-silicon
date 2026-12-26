@@ -5297,3 +5297,8 @@
 "Sign in on Bangumi's page, create an access token and copy it. It works for up to a year." = "Bangumiのページでサインインし、アクセストークンを作成してコピーします。最長で1年間有効です。";
 "The token stays in this device's Keychain. Scores show without signing in." = "トークンはこのデバイスのキーチェーンにのみ保存されます。サインインしなくても評価は表示されます。";
 "Comics and novels you read are marked as being read on Bangumi, with the last chapter you finished. Progress there never goes backward. Imported books, your own servers and Incognito are left out." = "読んだコミックと小説はBangumiで「読んでいる」になり、最後に読み終えた章が記録されます。進行状況が戻ることはありません。読み込んだ本、自分のサーバー、シークレットモードは対象外です。";
+"Connect to Bangumi" = "Bangumiに接続";
+"Sync your reading progress and rate what you read." = "読書の進み具合を同期し、作品を評価できます。";
+"Get a Token on Bangumi" = "Bangumiでトークンを取得";
+"Paste the token here" = "ここにトークンを貼り付け";
+"Sign in on Bangumi's page, create a token and copy it. It is kept only in this device's Keychain." = "ページでサインインし、トークンを作成してコピーします。トークンはこのデバイスのキーチェーンにのみ保存されます。";

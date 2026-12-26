@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import TVCore
 
@@ -128,4 +129,33 @@ private let user = BangumiUser(token: "t", username: "me", nickname: "Me")
     let client = BangumiClient(store: store, transport: server.transport)
     await #expect(throws: BangumiClient.Failure.refused) { try await client.read(comic, place: .init(chapter: 4)) }
     #expect(store.load() == nil)
+}
+
+@Test func bangumiAsksForACoversScoreOnce() async throws {
+    let asked = OSAllocatedUnfairLock(initialState: 0), file = URL.temporaryDirectory.appending(path: "bangumi-\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    func client(fails: Bool = false) -> BangumiClient {
+        BangumiClient(store: MemoryBangumiUserStore(), scores: file) { request in
+            asked.withLock { $0 += 1 }
+            let body = #"{"data":[{"id":7,"name":"One","platform":"漫画","series":true,"rating":{"score":7.5,"total":90}}]}"#
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: fails ? 503 : 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let one = ReadingCommunity.Book(title: "One", author: nil, isNovel: false), other = ReadingCommunity.Book(title: "Other", author: nil, isNovel: false)
+    let first = client()
+    #expect(try await first.score(one) == 7.5)
+    #expect(try await first.score(other) == 0)
+    #expect(try await first.score(one) == 7.5)
+    #expect(try await first.score(other) == 0)
+    #expect(asked.withLock { $0 } == 2)
+    // The next launch reads them from the file.
+    try await Task.sleep(for: .seconds(3.5))
+    #expect(try await client().score(one) == 7.5)
+    #expect(asked.withLock { $0 } == 2)
+    // Bangumi down: after three failures covers don't ask.
+    try? FileManager.default.removeItem(at: file)
+    let down = client(fails: true)
+    for _ in 1...3 { await #expect(throws: BangumiClient.Failure.self) { try await down.score(one) } }
+    await #expect(throws: BangumiClient.Failure.self) { try await down.score(other) }
+    #expect(asked.withLock { $0 } == 5)
 }

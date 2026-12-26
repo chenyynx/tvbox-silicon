@@ -5297,3 +5297,8 @@
 "Sign in on Bangumi's page, create an access token and copy it. It works for up to a year." = "Sign in on Bangumi's page, create an access token and copy it. It works for up to a year.";
 "The token stays in this device's Keychain. Scores show without signing in." = "The token stays in this device's Keychain. Scores show without signing in.";
 "Comics and novels you read are marked as being read on Bangumi, with the last chapter you finished. Progress there never goes backward. Imported books, your own servers and Incognito are left out." = "Comics and novels you read are marked as being read on Bangumi, with the last chapter you finished. Progress there never goes backward. Imported books, your own servers and Incognito are left out.";
+"Connect to Bangumi" = "Connect to Bangumi";
+"Sync your reading progress and rate what you read." = "Sync your reading progress and rate what you read.";
+"Get a Token on Bangumi" = "Get a Token on Bangumi";
+"Paste the token here" = "Paste the token here";
+"Sign in on Bangumi's page, create a token and copy it. It is kept only in this device's Keychain." = "Sign in on Bangumi's page, create a token and copy it. It is kept only in this device's Keychain.";
