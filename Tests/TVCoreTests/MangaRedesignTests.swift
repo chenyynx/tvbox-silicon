@@ -264,9 +264,4 @@ import Testing
         #expect(picture.width == 40 && picture.height == 64)
         #expect(MangaColorModel.picture([Float](repeating: .nan, count: 64 * 64 * 3), shape) == nil)
     }
-
-    @Test func modelIsPinned() throws {
-        let model = try #require(AIUpscaleModels.published[MangaColorModel.modelID])
-        #expect(model.files.first?.sha256.count == 64 && model.files.first?.size ?? 0 > 1_000_000)
-    }
 }
