@@ -1,3 +1,5 @@
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 import TVCore
 
@@ -38,16 +40,23 @@ struct MangaFeaturedPicker: View {
 }
 
 /// The colour of the cover on show, which the page under it takes.
-@MainActor @Observable final class MangaFeaturedTint { var tint: MangaTint? }
+@MainActor @Observable final class MangaFeaturedTint {
+    var tint: MangaTint?
+    /// Under a wide page's scene the whole page is the picture's main colour, as Discover's is.
+    var scene: MangaTint?
+}
 
 /// The page's canvas with a cover's colour washing down from its top.
 struct MangaTintedBackdrop: View {
     let tint: MangaTint?
+    var scene: MangaTint?
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         ZStack {
             Backdrop()
-            if let tint {
+            if tint != nil, let scene {
+                scene.scene(scheme).ignoresSafeArea()
+            } else if let tint {
                 let color = tint.page(scheme)
                 LinearGradient(stops: [.init(color: color, location: 0), .init(color: color.opacity(0.85), location: 0.45), .init(color: color.opacity(0), location: 0.95)],
                                startPoint: .top, endPoint: .bottom)
@@ -55,6 +64,7 @@ struct MangaTintedBackdrop: View {
             }
         }
         .animation(.easeInOut(duration: 0.5), value: tint)
+        .animation(.easeInOut(duration: 0.5), value: scene)
         .accessibilityHidden(true)
     }
 }
@@ -86,10 +96,10 @@ struct MangaFeatured: View {
             #if os(tvOS)
             flow
             #else
-            if style == .hero, wide { stage } else if style == .hero { hero } else { flow }
+            if inScene { scenes } else if style == .hero { hero } else { flow }
             #endif
             #if !os(tvOS)
-            if style != .hero || !wide { dots }
+            if !inScene { dots }
             #else
             dots
             #endif
@@ -100,6 +110,12 @@ struct MangaFeatured: View {
             if current == old.first { current = ids.first } else if current.map({ !ids.contains($0) }) ?? true { current = ids.first }
         }
         .task(id: shown?.id) { await settle() }
+        #if !os(tvOS)
+        .task(id: inScene ? shown?.id : nil) {
+            guard inScene, let shown else { page.scene = nil; return }
+            if let image = await shown.cover.image(), !Task.isCancelled { page.scene = MangaTint.main(image) }
+        }
+        #endif
         #if DEBUG
         // `-qaMangaFeature <n>`: goes to the nth featured comic.
         .task {
@@ -196,111 +212,83 @@ struct MangaFeatured: View {
             .contentShape(Rectangle())
     }
 
-    // MARK: A wide page's stage
+    // MARK: A wide page's scene
 
-    /// A portrait cover can't fill a wide page. Its words stand at the page's own leading edge, large, and the covers
-    /// beside them in a row that runs back to the far edge, the one on show in front: nothing between them is empty.
-    private var stage: some View {
-        let card = min(236, max(168, (width * 0.17).rounded())), high = card * 1.5
-        let gap: CGFloat = 40, text = min(580, (width * 0.4).rounded())
-        return HStack(spacing: gap) {
-            VStack(alignment: .leading, spacing: 26) {
-                if let shown {
-                    stageWords(shown).id(shown.id).transition(.opacity)
-                        .animation(.easeInOut(duration: 0.25), value: shown.id)
-                    HStack(spacing: 16) {
-                        RouteLink { destination(shown) } label: {
-                            let tint = page.tint ?? .plain
-                            Text(L10n.text("Details")).font(.headline).foregroundStyle(tint.onButton(scheme))
-                                .padding(.horizontal, 26).frame(height: 40)
-                                .background(Capsule().fill(tint.button(scheme))).contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("manga.featured.open")
-                        #if os(macOS)
-                        // A mouse has no swipe.
-                        HStack(spacing: 10) {
-                            arrow("chevron.left", L10n.text("Previous"), to: index - 1, dims: true)
-                            dots
-                            arrow("chevron.right", L10n.text("Next"), to: index + 1, dims: true)
-                        }
-                        #else
-                        dots
-                        #endif
-                    }
-                }
-            }
-            .frame(width: text, height: high, alignment: .leading)
-            row(card: card, across: width - text - gap - DiscoverLayout.gutter * 2)
-        }
-        .padding(.horizontal, DiscoverLayout.gutter)
-        .padding(.top, above + 22).padding(.bottom, 34)
-        .background {
-            // The cover's colours over the page's top and out before its end.
-            ZStack { if let shown { MangaFeatureCover(comic: shown, near: true, soft: true).id(shown.id).transition(.opacity) } }
-                .animation(.easeInOut(duration: 0.5), value: shown?.id)
-                .mask { LinearGradient(stops: [.init(color: .black.opacity(0.75), location: 0), .init(color: .black.opacity(0.5), location: 0.5), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
-        }
-        .padding(.top, -above)
-    }
+    private var inScene: Bool { style == .hero && wide }
+    private var sceneHeight: CGFloat { min(600, max(440, (width * 0.44).rounded())) }
 
-    /// As tall for every book, so turning through them moves nothing.
-    private func stageWords(_ comic: ShelfVolume) -> some View {
-        let told = told[comic.id]
-        let facts = [told?.status, comic.detail.isEmpty ? nil : comic.detail].compactMap { $0 }.joined(separator: " · ")
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(ContentText.display(comic.title)).font(BookPage.title).lineLimit(2).minimumScaleFactor(0.8)
-            Text(facts.isEmpty ? " " : facts).font(BookPage.facts.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
-            if !blurbless {
-                Text(told?.blurb ?? " ").font(BookPage.facts).lineSpacing(5).foregroundStyle(.primary.opacity(0.8)).lineLimit(3, reservesSpace: true).padding(.top, 4)
-            }
-        }
-        .multilineTextAlignment(.leading)
-    }
-
-    /// The covers from the one on show back to the last that fits, each a little smaller and turned behind the one before.
-    private func row(card own: CGFloat, across: CGFloat) -> some View {
-        let flat = ContinuousMotion.reduced
-        let fits = max(1, floor((across - own) / (own * 0.52)))
-        // Spread so that the last one ends at the page's edge.
-        let step = min(0.8, max(0.3, (across - own * 0.9) / (own * fits)))
-        return ScrollView(.horizontal) {
-            HStack(spacing: 0) {
+    /// Discover's hero from a portrait cover: the picture large at the far side, running off the page's edge and melting
+    /// into its own colour, which is the whole page's; the words large at the lower leading corner.
+    private var scenes: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
                 ForEach(Array(comics.enumerated()), id: \.element.id) { at, comic in
-                    let face = MangaFeatureCover(comic: comic, near: abs(at - index) <= 2)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
-                        .contentShape(Rectangle())
-                    Group {
-                        if at == index { RouteLink { destination(comic) } label: { face } }
-                        else { Button { withAnimation(ContinuousMotion.settle) { current = comic.id } } label: { face } }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(comic.title)
-                    .accessibilityIdentifier("manga.featured")
-                    .frame(width: own, height: own * 1.5)
-                    .visualEffect { content, proxy in
-                        let away = proxy.frame(in: .scrollView(axis: .horizontal)).minX / own
-                        let back = max(0, away)
-                        return content
-                            .scaleEffect(1 - min(back, 6) * 0.055)
-                            .rotation3DEffect(.degrees(flat ? 0 : -min(back, 1) * 12), axis: (0, 1, 0), perspective: 0.5)
-                            // One that leaves fades where it stands; the ones behind it come forward.
-                            .offset(x: away < 0 ? -away * own : -back * own * (1 - step))
-                            .opacity(away < 0 ? max(0, 1 + away * 1.8) : max(0, min(1, fits + 1 - away)))
-                    }
-                    .zIndex(-Double(at))
-                    .id(comic.id)
+                    RouteLink { destination(comic) } label: { scene(comic, near: abs(at - index) <= 1) }
+                        .buttonStyle(.plain)
+                        .frame(width: width)
+                        .id(comic.id)
+                        .accessibilityLabel(comic.title)
+                        .accessibilityIdentifier("manga.featured")
                 }
             }
             .scrollTargetLayout()
         }
-        .contentMargins(.trailing, max(0, across - own), for: .scrollContent)
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $current, anchor: .leading)
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $current)
         .scrollIndicators(.never)
-        .scrollClipDisabled()
-        .frame(width: across, height: own * 1.5)
+        .frame(height: sceneHeight)
+        #if os(macOS)
+        .overlay { arrows }
+        #endif
+        .overlay(alignment: .bottom) { dots.padding(.bottom, 12) }
+        .padding(.top, -above)
+    }
+
+    private func scene(_ comic: ShelfVolume, near: Bool) -> some View {
+        let page = width, high = sceneHeight, art = (width * (width < 900 ? 0.74 : 0.66)).rounded()
+        return ZStack(alignment: .bottomLeading) {
+            ZStack(alignment: .topTrailing) {
+                Color.clear
+                MangaSceneArt(comic: comic, near: near, width: art, height: high, fade: Self.ease(to: 0.7), foot: Self.ease(to: 0.6))
+            }
+            .frame(width: page, height: high)
+            // The pictures stay where they are and turn into each other under the finger.
+            .visualEffect { content, proxy in
+                let x = proxy.frame(in: .scrollView(axis: .horizontal)).minX
+                return content.offset(x: -x * 0.9).opacity(max(0, 1 - abs(x) / page))
+            }
+            sceneWords(comic)
+                .frame(width: min(560, page * 0.46), alignment: .leading)
+                .padding(.leading, DiscoverLayout.gutter).padding(.bottom, 44)
+                .visualEffect { content, proxy in
+                    let x = proxy.frame(in: .scrollView(axis: .horizontal)).minX
+                    return content.offset(x: -x * 0.6).opacity(max(0, 1 - abs(x) / page * 2.2))
+                }
+        }
+        .frame(width: page, height: high)
+        .contentShape(Rectangle())
+    }
+
+    /// Clear at the start and whole from `to` on, with no line where either begins.
+    private static func ease(to: CGFloat) -> [Gradient.Stop] {
+        (0...8).map { step in
+            let x = Double(step) / 8
+            return .init(color: .black.opacity(x * x * (3 - 2 * x)), location: to * x)
+        }
+    }
+
+    private func sceneWords(_ comic: ShelfVolume) -> some View {
+        let told = told[comic.id]
+        let facts = [told?.status, comic.detail.isEmpty ? nil : comic.detail].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(ContentText.display(comic.title)).font(.system(size: width < 900 ? 40 : 54, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                .padding(.bottom, 4)
+            Text(facts.isEmpty ? " " : facts).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+            if !blurbless {
+                Text(told?.blurb ?? " ").font(.system(size: 14)).lineSpacing(3).opacity(0.9).lineLimit(2, reservesSpace: true)
+            }
+        }
+        .multilineTextAlignment(.leading)
     }
     #endif
 
@@ -314,12 +302,12 @@ struct MangaFeatured: View {
         }
         .padding(.horizontal, 10)
     }
-    private func arrow(_ symbol: String, _ name: String, to at: Int, dims: Bool = false) -> some View {
+    private func arrow(_ symbol: String, _ name: String, to at: Int) -> some View {
         Button { withAnimation(ContinuousMotion.settle) { current = comics[at].id } } label: {
             Image(systemName: symbol).font(.headline).frame(width: 34, height: 34).glassSurface(.regular.interactive(), in: Circle()).contentShape(Circle())
         }
         .buttonStyle(.plain).accessibilityLabel(name)
-        .opacity(comics.indices.contains(at) ? 1 : dims ? 0.35 : 0).disabled(!comics.indices.contains(at))
+        .opacity(comics.indices.contains(at) ? 1 : 0).disabled(!comics.indices.contains(at))
     }
     #endif
 
@@ -441,6 +429,71 @@ private struct MangaFeatureCover: View {
             guard sharp == nil, let image = await comic.cover.sharp(width: 1200), !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { sharp = image }
         }
+    }
+}
+#endif
+
+#if !os(tvOS)
+/// A scene's picture. A cover with pixels enough fills its side; a source's small one would only be a blur at that size, so
+/// it lends its shapes and colours, softened, and stands in front of them as sharp as it is.
+private struct MangaSceneArt: View {
+    let comic: ShelfVolume
+    let near: Bool
+    let width: CGFloat, height: CGFloat
+    let fade: [Gradient.Stop], foot: [Gradient.Stop]
+    @State private var picture: Picture?
+    private struct Picture { let image: CGImage; let soft: CGImage? }
+    /// Fewer than this across can't be drawn over half a page.
+    private static let enough = 560
+
+    var body: some View {
+        Color.clear.frame(width: width, height: height)
+            .overlay(alignment: .top) {
+                if let picture {
+                    // A cover's face and name are in its upper part.
+                    Image(decorative: picture.soft ?? picture.image, scale: 1).resizable().interpolation(.high).scaledToFill()
+                        .frame(width: width, height: width * 1.5).offset(y: -width * 0.05)
+                        .opacity(picture.soft == nil ? 1 : 0.9)
+                        .transition(.opacity)
+                }
+            }
+            .clipped()
+            .mask { LinearGradient(stops: fade, startPoint: .leading, endPoint: .trailing) }
+            .mask { LinearGradient(stops: foot, startPoint: .bottom, endPoint: .top) }
+            .task(id: near) {
+                guard near else { picture = nil; return }
+                guard picture == nil else { return }
+                var found = await comic.cover.sharp(width: 1400)
+                if found == nil { found = await comic.cover.image() }
+                guard let found, !Task.isCancelled else { return }
+                let soft = found.width < Self.enough ? await Self.soften(found) : nil
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.25)) { picture = Picture(image: found, soft: soft) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let picture, picture.soft != nil {
+                    let card = min(230, height * 0.42)
+                    Image(decorative: picture.image, scale: 1).resizable().interpolation(.high).scaledToFill()
+                        .frame(width: card, height: card * 1.5)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.5) }
+                        .shadow(color: .black.opacity(0.4), radius: 22, y: 12)
+                        .padding(.trailing, 84).padding(.bottom, 48)
+                        .transition(.opacity)
+                }
+            }
+    }
+
+    /// Blurred once, small, away from the main thread: stretched it is smooth, and moving it blurs nothing again.
+    private static func soften(_ image: CGImage) async -> CGImage? {
+        await Task.detached(priority: .userInitiated) {
+            let source = CIImage(cgImage: image)
+            let by = 240 / max(source.extent.width, 1)
+            let small = source.transformed(by: CGAffineTransform(scaleX: by, y: by))
+            let soft = small.clampedToExtent().applyingGaussianBlur(sigma: 7)
+                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.25]).cropped(to: small.extent.integral)
+            return CIContext(options: [.cacheIntermediates: false]).createCGImage(soft, from: soft.extent)
+        }.value
     }
 }
 #endif

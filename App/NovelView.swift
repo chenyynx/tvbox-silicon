@@ -164,8 +164,8 @@ struct NovelView: View {
             .scrollDismissesKeyboard(.interactively)
             #endif
         }
-        .background { MangaTintedBackdrop(tint: featuredStyle == .off || featured.isEmpty ? nil : tint.tint).underSectionBar() }
-        .onChange(of: store.currentExplore?.key) { featured = []; tint.tint = nil }
+        .background { MangaTintedBackdrop(tint: featuredStyle == .off || featured.isEmpty ? nil : tint.tint, scene: tint.scene).underSectionBar() }
+        .onChange(of: store.currentExplore?.key) { featured = []; tint.tint = nil; tint.scene = nil }
     }
 
     // MARK: The bar

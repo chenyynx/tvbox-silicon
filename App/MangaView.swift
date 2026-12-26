@@ -133,7 +133,7 @@ struct MangaView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .background { MangaTintedBackdrop(tint: featured == .off ? nil : tint.tint).underSectionBar() }
+        .background { MangaTintedBackdrop(tint: featured == .off ? nil : tint.tint, scene: tint.scene).underSectionBar() }
     }
 
     // MARK: The bar
