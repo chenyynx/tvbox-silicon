@@ -1,4 +1,5 @@
-// Each thing in the store on its own, cut out, for where ThreeRT isn't: the Mac, Apple TV and the row in Settings.
+// Each thing in the store on its own, cut out, for where ThreeRT isn't: Apple TV and the row in Settings;
+// and the shirts turning round and back, for Apple TV.
 // Scripts/store-stills.mjs opens this in Chrome and keeps the pictures.
 import { CanvasTexture, WebGPURenderer } from "three/webgpu";
 import { art } from "./art";
@@ -21,7 +22,22 @@ async function stills() {
     await renderer.renderAsync(shop.scene, shop.camera); await new Promise((r) => setTimeout(r, 400));
     await renderer.renderAsync(shop.scene, shop.camera);
     made[kind] = renderer.domElement.toDataURL("image/png");
+    // Two seconds round to the back and two to the front again, 60 pictures a second. The app stops in between.
+    if (kind !== "pro") turning[kind] = async (from) => {
+      const pictures: string[] = [];
+      for (let i = from; i < from + 20; i++) {
+        // Moving on shows its neighbours again, and brings its own light back after another thing's picture.
+        if (i) shop.update(1 / 60); else shop.update(0);
+        shop.only(index);
+        if (i % 120 === 0) shop.turned = i === 0;
+        await renderer.renderAsync(shop.scene, shop.camera);
+        pictures.push(renderer.domElement.toDataURL("image/png"));
+      }
+      return pictures;
+    };
   }
   return made;
 }
+const turning: Record<string, (from: number) => Promise<string[]>> = {};
+Object.assign(globalThis, { turning });
 stills().then((made) => Object.assign(globalThis, { made }), (problem) => Object.assign(globalThis, { made: { problem: `${problem.stack}` } }));

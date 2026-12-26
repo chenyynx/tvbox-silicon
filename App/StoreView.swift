@@ -2,13 +2,18 @@ import SwiftUI
 import TVCore
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import WebKit
+#elseif os(tvOS)
+import AVFoundation
 #endif
 
 // MARK: The store
 // Pro, the T-shirt, and both together, hanging on a line. On iPhone and iPad it is a 3D stage (website/src/store, drawn
-// by ThreeRT): the cloth can be pulled, turned round and looked at up close. Elsewhere, and in a build without ThreeRT,
-// it is pictures of the same things (Scripts/store-stills.mjs). Pro is sold on ifdian; the
-// others can't be bought yet.
+// by ThreeRT; on the Mac a web view draws the same stage): the cloth can be pulled, turned round and looked at up close. On
+// Apple TV, and in a build without ThreeRT, it is pictures of the same things (Scripts/store-stills.mjs), which Apple TV
+// turns round. Pro is sold on
+// ifdian; the others can't be bought yet, only wished for (StoreWishes).
 
 enum StoreItem: Int, CaseIterable, Identifiable {
     // The order they hang in (KINDS in website/src/store/shop.ts).
@@ -35,8 +40,8 @@ enum StoreItem: Int, CaseIterable, Identifiable {
     var note: String {
         switch self {
         case .pro: L10n.text("Every Pro feature, for life. After paying on ifdian, enter the order number in Settings › Account.")
-        case .shirt: L10n.text("Worldwide shipping included")
-        case .bundle: L10n.text("Save %@, worldwide shipping included", Self.inYuan ? "¥38" : "$5.80")
+        case .shirt: L10n.text("On Sale Soon") + " · " + L10n.text("Worldwide shipping included")
+        case .bundle: L10n.text("On Sale Soon") + " · " + L10n.text("Save %@, worldwide shipping included", Self.inYuan ? "¥38" : "$5.80")
         }
     }
     /// Where it is sold; nil for what can't be bought yet. The website's own link to Pro (IFDIAN_PRO in
@@ -84,11 +89,16 @@ struct StoreView: View {
     @State private var held = false
     @Environment(\.scenePhase) private var phase
     @AppStorage("storeHintSeen") private var hintSeen = false
+    /// What the viewer wants, and what of it the server has.
+    @AppStorage("storeWishes") private var wishes = ""
+    @AppStorage("storeWishesSent") private var wishesSent = ""
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var in3D: Bool {
         #if os(iOS)
         RecapFilmView.isAvailable && !broken
+        #elseif os(macOS)
+        StoreStage.page != nil && !broken
         #else
         false
         #endif
@@ -97,11 +107,12 @@ struct StoreView: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [item.wall, item.floor], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            #if os(iOS)
+            #if !os(tvOS)
             if in3D {
                 StoreStage(item: $item, turned: $turned, closer: $closer, still: still, ready: { ready = true }, failed: { broken = true }, touched: { held = $0; if $0 { hintSeen = true } })
                     .opacity(ready ? 1 : 0).animation(.easeOut(duration: 0.35), value: ready)
-                    .ignoresSafeArea()
+                    // On the Mac beside the sidebar and under the bar, so that its middle is the middle of what shows.
+                    .ignoresSafeArea(edges: Self.bleeds)
                     .accessibilityElement()
                     .accessibilityLabel(item.name)
                     .accessibilityAddTraits(.isImage)
@@ -110,7 +121,7 @@ struct StoreView: View {
                 StorePictures(item: item)
             }
             #else
-            StorePictures(item: item)
+            StorePictures(item: item, turned: turned)
             #endif
             words
         }
@@ -122,13 +133,24 @@ struct StoreView: View {
             guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }
             turned.toggle()
         }
+        .task(id: wishes) { await sendWishes() }
+        #if DEBUG
+        // QA: `-qaStoreItem <n>` starts at that one, `-qaStoreWish 1` wishes for it.
+        .task {
+            if let start = UserDefaults.standard.string(forKey: "qaStoreItem").flatMap(Int.init).flatMap(StoreItem.init(rawValue:)) { item = start }
+            guard UserDefaults.standard.bool(forKey: "qaStoreWish"), (try? await Task.sleep(for: .seconds(3))) != nil, !wanted else { return }
+            wish()
+        }
+        #endif
         #if os(iOS)
         .sensoryFeedback(.selection, trigger: item)
+        .sensoryFeedback(.success, trigger: wishes)
         .sensoryFeedback(.impact(weight: .light), trigger: turns)
         #endif
         #if os(tvOS)
         .focusable()
         .onMoveCommand { if $0 == .left { go(-1) } else if $0 == .right { go(1) } }
+        .onTapGesture { if item.shop == nil { wish() } }
         #else
         .focusable().focusEffectDisabled()
         .onKeyPress(.leftArrow) { go(-1); return .handled }
@@ -136,12 +158,52 @@ struct StoreView: View {
         #endif
     }
 
-    private var waits: Bool { turnsItself && in3D && ready && item != .pro && !held && !closer && !still && phase == .active }
+    private var waits: Bool { turnsItself && turnable && item != .pro && !held && !closer && !still && shows }
+    private var turnable: Bool {
+        #if os(tvOS)
+        true
+        #else
+        in3D && ready
+        #endif
+    }
+    /// A Mac window behind another one can still be seen.
+    private var shows: Bool {
+        #if os(macOS)
+        phase != .background
+        #else
+        phase == .active
+        #endif
+    }
     private struct Pose: Equatable { let item: StoreItem, turned: Bool, waits: Bool }
 
     private func go(_ by: Int) {
         guard let next = StoreItem(rawValue: item.rawValue + by) else { return }
         turned = false; closer = false; item = next
+    }
+
+    #if os(macOS)
+    private static let bleeds = Edge.Set.bottom
+    #elseif os(iOS)
+    private static let bleeds = Edge.Set.all
+    #endif
+
+    // MARK: Wishes
+
+    private var wanted: Bool { StoreWishes.names(wishes).contains("\(item)") }
+    private func wish() { withAnimation(still ? nil : .snappy(duration: 0.3)) { wishes = StoreWishes.list(StoreWishes.names(wishes).symmetricDifference(["\(item)"])) } }
+    /// A moment later, so that a change of mind is one message or none. What doesn't get through goes the next time.
+    private func sendWishes() async {
+        guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+        var address = StoreWishes.endpoint
+        #if DEBUG
+        // QA: `-qaWishes <url>` counts them somewhere else.
+        if let other = UserDefaults.standard.string(forKey: "qaWishes").flatMap(URL.init(string:)) { address = other }
+        #endif
+        for change in StoreWishes.unsent(wanted: wishes, sent: wishesSent) where await StoreWishes.send(change.item, wanted: change.wanted, to: address) {
+            var sent = StoreWishes.names(wishesSent)
+            if change.wanted { sent.insert(change.item) } else { sent.remove(change.item) }
+            wishesSent = StoreWishes.list(sent)
+        }
     }
 
     // MARK: Words and buttons
@@ -186,7 +248,7 @@ struct StoreView: View {
         .animation(.easeOut(duration: 0.4), value: hintSeen)
     }
 
-    /// Buys it, or says why it can't be bought.
+    /// Buys it, or wishes for it while it can't be bought.
     @ViewBuilder private var offer: some View {
         if item == .pro, accounts.isLifetime {
             plate(L10n.text("You Have Pro")).opacity(0.6).accessibilityIdentifier("store.owned")
@@ -198,12 +260,29 @@ struct StoreView: View {
             Link(destination: shop) { plate(L10n.text("Buy Now")).contentShape(Capsule()) }.buttonStyle(.plain).accessibilityIdentifier("store.buy")
             #endif
         } else {
-            // A word, not a button.
-            plate(L10n.text("On Sale Soon")).opacity(0.6).accessibilityIdentifier("store.soon")
+            if item.shop != nil {
+                // A word, not a button.
+                plate(L10n.text("On Sale Soon")).opacity(0.6).accessibilityIdentifier("store.soon")
+            } else {
+                #if os(tvOS)
+                // The page has the focus: pressing the remote anywhere wishes.
+                wishPlate.accessibilityAddTraits(.isButton).accessibilityAction { wish() }
+                #else
+                Button(action: wish) { wishPlate.contentShape(Capsule()) }.buttonStyle(.plain).keyboardShortcut(.defaultAction).accessibilityIdentifier("store.wish")
+                #endif
+            }
         }
     }
-    private func plate(_ text: String) -> some View {
-        Text(text).font(.system(size: Self.small + 3, weight: .bold))
+    private var wishPlate: some View {
+        plate(L10n.text(wanted ? "You Want This" : "I Want One"), symbol: wanted ? "heart.fill" : "heart")
+            .accessibilityElement(children: .combine).accessibilityAddTraits(wanted ? .isSelected : [])
+    }
+    private func plate(_ text: String, symbol: String? = nil) -> some View {
+        HStack(spacing: Self.small * 0.6) {
+            if let symbol { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: wanted && !still) }
+            Text(text).contentTransition(.opacity)
+        }
+            .font(.system(size: Self.small + 3, weight: .bold))
             .foregroundStyle(item == .shirt ? .white : .black)
             .frame(maxWidth: .infinity).frame(height: Self.small * 3.6)
             .background(item.ink, in: Capsule())
@@ -243,6 +322,7 @@ struct StoreView: View {
 /// The same line with pictures on it, moving along as the choice does.
 private struct StorePictures: View {
     let item: StoreItem
+    var turned = false
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var sway = 0.0
 
@@ -259,7 +339,7 @@ private struct StorePictures: View {
                 .stroke(item.line, style: StrokeStyle(lineWidth: max(2, side * 0.005), lineCap: .round))
                 ForEach(StoreItem.allCases) { each in
                     let far = Double(each.rawValue - item.rawValue)
-                    Image(each.picture).resizable().scaledToFit().frame(width: side, height: side)
+                    picture(each).frame(width: side, height: side)
                         .rotationEffect(.degrees(each == item ? sway : 0), anchor: UnitPoint(x: 0.5, y: 0.032))
                         .rotation3DEffect(.degrees(far * 55), axis: (0, 1, 0), perspective: 0.4)
                         .position(x: room.size.width / 2 + far * max(side, room.size.width * 0.62), y: top + side / 2)
@@ -272,13 +352,171 @@ private struct StorePictures: View {
         .onAppear(perform: swing)
         .onChange(of: item) { swing() }
     }
+    @ViewBuilder private func picture(_ each: StoreItem) -> some View {
+        #if os(tvOS)
+        if each != .pro, let clip = Bundle.main.url(forResource: "store-\(each)-turn", withExtension: "mov") {
+            TurningPicture(clip: clip, picture: each.picture, here: each == item, turned: turned)
+        } else {
+            Image(each.picture).resizable().scaledToFit()
+        }
+        #else
+        Image(each.picture).resizable().scaledToFit()
+        #endif
+    }
     private func swing() {
         guard !still else { return }
         withAnimation(.linear(duration: 0.01)) { sway = 7 } completion: { withAnimation(.interpolatingSpring(stiffness: 38, damping: 2.6)) { sway = 0 } }
     }
 }
 
+#if os(tvOS)
+/// A thing that turns round and back: a clip of the 3D one, two seconds each way, that stands still in between. Its picture
+/// is there until the clip is.
+private struct TurningPicture: UIViewRepresentable {
+    let clip: URL
+    let picture: String
+    let here: Bool
+    let turned: Bool
+    func makeUIView(context: Context) -> Turning { Turning(clip, picture) }
+    func updateUIView(_ view: Turning, context: Context) { view.show(here: here, turned: turned) }
+    static func dismantleUIView(_ view: Turning, coordinator: ()) { view.player.replaceCurrentItem(with: nil) }
+
+    final class Turning: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        let player = AVPlayer()
+        private let before: UIImageView
+        private var turned = false, watch: NSKeyValueObservation?
+
+        init(_ clip: URL, _ picture: String) {
+            before = UIImageView(image: UIImage(named: picture))
+            super.init(frame: .zero)
+            before.contentMode = .scaleAspectFit
+            before.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(before)
+            player.isMuted = true
+            player.preventsDisplaySleepDuringVideoPlayback = false
+            player.replaceCurrentItem(with: AVPlayerItem(url: clip))
+            let layer = layer as! AVPlayerLayer
+            layer.pixelBufferAttributes = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            layer.player = player
+            watch = layer.observe(\.isReadyForDisplay) { [weak self] layer, _ in
+                guard layer.isReadyForDisplay else { return }
+                Task { @MainActor in self?.before.isHidden = true }
+            }
+        }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        func show(here: Bool, turned: Bool) {
+            guard here else {
+                if self.turned { self.turned = false; player.pause(); player.seek(to: .zero) }
+                return
+            }
+            guard self.turned != turned else { return }
+            self.turned = turned
+            let half = CMTime(value: 119, timescale: 60)
+            player.currentItem?.forwardPlaybackEndTime = turned ? half : .invalid
+            player.seek(to: turned ? .zero : half, toleranceBefore: .zero, toleranceAfter: .zero) { [player] _ in Task { @MainActor in player.play() } }
+        }
+    }
+}
+#endif
+
 // MARK: The 3D stage
+
+#if os(macOS)
+/// The stage in a web view (website/src/store/page.ts, Config/macOS/StoreStage.html), which has the pointer, the trackpad and,
+/// once clicked, the arrow keys.
+private struct StoreStage: NSViewRepresentable {
+    static let page = Bundle.main.url(forResource: "StoreStage", withExtension: "html")
+    @Binding var item: StoreItem
+    @Binding var turned: Bool
+    @Binding var closer: Bool
+    let still: Bool
+    let ready: () -> Void
+    let failed: () -> Void
+    let touched: (Bool) -> Void
+
+    func makeCoordinator() -> Stage { Stage() }
+    func makeNSView(context: Context) -> WKWebView {
+        let set = WKWebViewConfiguration()
+        set.websiteDataStore = .nonPersistent()
+        Self.runsAtFullRate(set.preferences)
+        set.userContentController.add(context.coordinator, name: "store")
+        let view = WKWebView(frame: .zero, configuration: set)
+        view.setValue(false, forKey: "drawsBackground")
+        view.allowsMagnification = false
+        view.navigationDelegate = context.coordinator
+        context.coordinator.view = view
+        if let page = Self.page { view.loadFileURL(page, allowingReadAccessTo: page) }
+        return view
+    }
+    /// WebKit draws at about 60 frames a second unless told otherwise, half of what a ProMotion or gaming display shows. Its
+    /// switch has no public name; where it is gone, 60 it is.
+    private static func runsAtFullRate(_ preferences: WKPreferences) {
+        let all = NSSelectorFromString("_features"), set = NSSelectorFromString("_setEnabled:forFeature:")
+        guard WKPreferences.responds(to: all), preferences.responds(to: set),
+              let features = WKPreferences.perform(all)?.takeUnretainedValue() as? [NSObject],
+              let limit = features.first(where: { $0.responds(to: NSSelectorFromString("key")) && $0.value(forKey: "key") as? String == "PreferPageRenderingUpdatesNear60FPSEnabled" }) else { return }
+        typealias Set = @convention(c) (NSObject, Selector, Bool, NSObject) -> Void
+        unsafeBitCast(preferences.method(for: set), to: Set.self)(preferences, set, false, limit)
+    }
+    func updateNSView(_ view: WKWebView, context: Context) {
+        let stage = context.coordinator
+        stage.ready = ready; stage.failed = failed; stage.touched = touched
+        stage.heard = { index, back, close in
+            if let now = StoreItem(rawValue: index), now != item { item = now }
+            if turned != back { turned = back }
+            if closer != close { closer = close }
+        }
+        stage.show(item.rawValue, turned: turned, closer: closer, still: still)
+    }
+    static func dismantleNSView(_ view: WKWebView, coordinator: Stage) {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "store")
+        view.stopLoading()
+    }
+
+    @MainActor final class Stage: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        weak var view: WKWebView?
+        var ready: (() -> Void)?, failed: (() -> Void)?, touched: ((Bool) -> Void)?
+        var heard: ((Int, Bool, Bool) -> Void)?
+        private var shown = (index: 0, turned: false, closer: false), still = false, open = false
+
+        func show(_ index: Int, turned: Bool, closer: Bool, still: Bool) {
+            let before = shown
+            shown = (index, turned, closer); self.still = still
+            guard open else { return }
+            // The next thing first: going to it turns the last one back.
+            if before.index != index { send("go:\(index)") }
+            if before.index != index || before.turned != turned { send("turn:\(turned)") }
+            if before.index != index || before.closer != closer { send("close:\(closer)") }
+        }
+        private func send(_ command: String) { view?.evaluateJavaScript("store.send({\(command)})") { _, _ in } }
+
+        func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { view.evaluateJavaScript("store.open(\(shown.index),\(still))") { [weak self] _, problem in if problem != nil { self?.failed?() } } }
+        func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { failed?() }
+        func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { failed?() }
+        func webViewWebContentProcessDidTerminate(_ view: WKWebView) { failed?() }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let said = message.body as? [String: Any] else { return }
+            switch said["type"] as? String {
+            case "ready":
+                open = true
+                // What was chosen while it was opening.
+                send("go:\(shown.index),turn:\(shown.turned),close:\(shown.closer)")
+                ready?()
+            case "held": touched?(said["on"] as? Bool ?? false)
+            case "error": NSLog("Store: %@", said["message"] as? String ?? ""); failed?()
+            case "store":
+                guard let index = said["index"] as? Int, let turned = said["turned"] as? Bool, let close = said["close"] as? Bool else { return }
+                shown = (index, turned, close)
+                heard?(index, turned, close)
+            default: break
+            }
+        }
+    }
+}
+#endif
 
 #if os(iOS)
 private struct StoreStage: UIViewRepresentable {
@@ -307,14 +545,24 @@ private struct StoreStage: UIViewRepresentable {
         var ready: (() -> Void)?, failed: (() -> Void)?, touched: ((Bool) -> Void)?
         var heard: ((Int, Bool, Bool) -> Void)?
         private let film = RecapFilmView()
-        private var shown: (index: Int, turned: Bool, closer: Bool)?
+        private var shown: (index: Int, turned: Bool, closer: Bool)?, opened = 0
+        private func tell(_ now: (index: Int, turned: Bool, closer: Bool)) {
+            film.send(#"{"type":"film","go":\#(now.index)}"#)
+            film.send(#"{"type":"film","turn":\#(now.turned)}"#)
+            film.send(#"{"type":"film","close":\#(now.closer)}"#)
+        }
 
         init() {
             super.init(frame: .zero)
             isMultipleTouchEnabled = false
             film.isUserInteractionEnabled = false
             film.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            film.ready = { [weak self] in self?.ready?() }
+            film.ready = { [weak self] in
+                guard let self else { return }
+                // What was chosen while it was opening, which it didn't hear.
+                if let shown, shown.index != opened { tell(shown) }
+                ready?()
+            }
             film.failed = { [weak self] _ in self?.failed?() }
             film.said = { [weak self] text in self?.hear(text) }
             addSubview(film)
@@ -323,7 +571,7 @@ private struct StoreStage: UIViewRepresentable {
 
         func show(_ index: Int, turned: Bool, closer: Bool, still: Bool) {
             guard let before = shown else {
-                shown = (index, turned, closer)
+                shown = (index, turned, closer); opened = index
                 film.open(#"{"index":\#(index),"still":\#(still)}"#, from: URL(string: "https://store.invalid/")!, scene: "store")
                 return
             }

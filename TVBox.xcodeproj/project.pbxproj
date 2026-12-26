@@ -96,6 +96,7 @@
 		16536616AB5925EE972A79C5 /* NovelReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD3EB3627A26DB28A92F4EEF /* NovelReaderView.swift */; };
 		168AFF1BC3A4388140D7E9A8 /* WidgetProviders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C01002953B5F8869DF7A250 /* WidgetProviders.swift */; };
 		169F78DD7FDAF5ACA6586AC1 /* MPVPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10A9BDBB5F2ADC03DBEE5891 /* MPVPlayback.swift */; };
+		16BDC4AAEFD4BD0F9F282675 /* StoreStage.html in Resources */ = {isa = PBXBuildFile; fileRef = EE3D13A2C7819B031BAA7479 /* StoreStage.html */; };
 		16E171D470C0026F29F5AC17 /* FeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F2BA43C3F49D3466F213BF9 /* FeedView.swift */; };
 		170D550EA6C0E2DFFFCDDCCC /* MusicRadioViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0845DD3D38F2BCAC141055D2 /* MusicRadioViews.swift */; };
 		173879DE576A89D15B592E60 /* SourceVariablesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 181339ADD649EDEED644E9F7 /* SourceVariablesView.swift */; };
@@ -619,6 +620,7 @@
 		8B00E53539639277F645D910 /* MacHoldToQuit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6128064345B2797B8FCED9DC /* MacHoldToQuit.swift */; };
 		8B6CF3203B7299225DC7E190 /* StyledSubtitleOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61C44303B4662294C11176AB /* StyledSubtitleOverlay.swift */; };
 		8B932258D3F6C741888E75B9 /* MangaFeatured.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7300498F9C296A041750AEDB /* MangaFeatured.swift */; };
+		8BAB497221138819D080FB7A /* store-shirt-turn.mov in Resources */ = {isa = PBXBuildFile; fileRef = 77FEC4FE4A3E23E63032583E /* store-shirt-turn.mov */; };
 		8BFDFC33720EF08AE5AB71DB /* MusicSoundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DB59D963ECABD8537B7F95D /* MusicSoundView.swift */; };
 		8C0F20617845AF9318155042 /* RatingBadges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B66D8197BC4B3837E60DB35 /* RatingBadges.swift */; };
 		8CAB7A7895EE15653C832B28 /* MusicAudioLevels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ED191398E2CD8C453477460 /* MusicAudioLevels.swift */; };
@@ -898,6 +900,7 @@
 		D03577FAF3E57100CB05D3F9 /* WidgetCardViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B790C9C13B177909229C3BC /* WidgetCardViews.swift */; };
 		D0C9F46261DDBE305F183413 /* VideoEnhancement.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAA3BD557773609F9C5109CA /* VideoEnhancement.swift */; };
 		D0DBC45A6CF92DB54117E0AC /* WebSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5F41819EAA3AFE7BD6E5AD /* WebSniffer.swift */; };
+		D10093370A2E68412EBC0E09 /* store-bundle-turn.mov in Resources */ = {isa = PBXBuildFile; fileRef = 7347338B8A3133AD0901C7DC /* store-bundle-turn.mov */; };
 		D10B5A0245BDE1A5E05A6BD7 /* CloudDriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEE19E104EAA6C4F620B8E53 /* CloudDriveView.swift */; };
 		D11988ABF65DBE78A598B68F /* MusicOwnQA.swift in Sources */ = {isa = PBXBuildFile; fileRef = F29DC4755A320F784A3DBA7E /* MusicOwnQA.swift */; };
 		D12592CD6F7F8CECB8483B43 /* DiscoverTitleNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A50E9543BEB644B642C93A5 /* DiscoverTitleNotes.swift */; };
@@ -1376,6 +1379,7 @@
 		71C97B5632AB71507313100D /* WidgetSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSamples.swift; sourceTree = "<group>"; };
 		72830F1F2EF52362002EBA43 /* LiveGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGuide.swift; sourceTree = "<group>"; };
 		7300498F9C296A041750AEDB /* MangaFeatured.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MangaFeatured.swift; sourceTree = "<group>"; };
+		7347338B8A3133AD0901C7DC /* store-bundle-turn.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "store-bundle-turn.mov"; sourceTree = "<group>"; };
 		7383E296A9A1A224EE71FA94 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Localizable.strings; path = ko.lproj/Localizable.strings; sourceTree = "<group>"; };
 		73945256FDDE0952A22BF98C /* releases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = releases.json; sourceTree = "<group>"; };
 		739A64FB51780D4314D2DDF8 /* GlassKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassKit.swift; sourceTree = "<group>"; };
@@ -1390,6 +1394,7 @@
 		7638BD2C52DFF6521545A485 /* SettingsDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsDashboard.swift; sourceTree = "<group>"; };
 		7729755AD38DD49AD151E07E /* turntable-walnut.glb */ = {isa = PBXFileReference; path = "turntable-walnut.glb"; sourceTree = "<group>"; };
 		77D75493765469B6134467AE /* Unicorn-LGPL2.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Unicorn-LGPL2.txt"; sourceTree = "<group>"; };
+		77FEC4FE4A3E23E63032583E /* store-shirt-turn.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "store-shirt-turn.mov"; sourceTree = "<group>"; };
 		781912838F2DF6F1DD3963CF /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		78809B44550E3B732CE2AC11 /* AetherLibavcodec.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = AetherLibavcodec.xcframework; path = Vendor/Aether/Frameworks/AetherLibavcodec.xcframework; sourceTree = "<group>"; };
 		78A0CA832D7024E3E3ECF93C /* MusicChannelsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicChannelsPage.swift; sourceTree = "<group>"; };
@@ -1567,6 +1572,7 @@
 		EC43421CD9C5C23AE1C44EF3 /* MusicSongPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSongPicker.swift; sourceTree = "<group>"; };
 		ED1B3D1CF77113CD708A6A19 /* DriveAccessViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveAccessViews.swift; sourceTree = "<group>"; };
 		EDA3D261D268813DF5C90B82 /* DiscoverTVLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverTVLayout.swift; sourceTree = "<group>"; };
+		EE3D13A2C7819B031BAA7479 /* StoreStage.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = StoreStage.html; sourceTree = "<group>"; };
 		EEDD543123EC4CA60846E61E /* AudienceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudienceViews.swift; sourceTree = "<group>"; };
 		EEDDAC928E6A409C758FC823 /* ProgrammeCatchupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgrammeCatchupView.swift; sourceTree = "<group>"; };
 		F1B927CC6ECB2F8BDFB22287 /* JavaHost */ = {isa = PBXFileReference; lastKnownFileType = folder; name = JavaHost; path = build/JavaHost; sourceTree = SOURCE_ROOT; };
@@ -1659,6 +1665,7 @@
 			isa = PBXGroup;
 			children = (
 				ADB3063A14E368A71892DCEE /* Assets.xcassets */,
+				EE3D13A2C7819B031BAA7479 /* StoreStage.html */,
 			);
 			name = macOS;
 			path = Config/macOS;
@@ -1688,6 +1695,8 @@
 			children = (
 				F25432F6424C7931768C7B6F /* Assets.xcassets */,
 				3C95AF876ECA5A35824263D7 /* PrivacyInfo.xcprivacy */,
+				7347338B8A3133AD0901C7DC /* store-bundle-turn.mov */,
+				77FEC4FE4A3E23E63032583E /* store-shirt-turn.mov */,
 			);
 			name = tvOS;
 			path = Config/tvOS;
@@ -2429,6 +2438,8 @@
 				9AD1AE51475719ED2DE59664 /* libffi.txt in Resources */,
 				BB831CF3D63240DF89E53C9F /* releases.json in Resources */,
 				34A7CB6F4A24249F52079A4D /* runtime-probe.jar in Resources */,
+				D10093370A2E68412EBC0E09 /* store-bundle-turn.mov in Resources */,
+				8BAB497221138819D080FB7A /* store-shirt-turn.mov in Resources */,
 				55A3E4ECAB597B9512AD02C6 /* turntable-walnut.glb in Resources */,
 				5C819E98159B4FA7CDE14AAE /* turntable.glb in Resources */,
 				6D9AB8463C9D2249C0B908FF /* unidbg.txt in Resources */,
@@ -2462,6 +2473,7 @@
 				635ADE133C7284D6EF1677C8 /* OpenJDK.txt in Resources */,
 				4861B86C4B02394CE7FF3DC0 /* PythonHost in Resources */,
 				8EB7EB5EBBC543C38958F165 /* ScriptHost in Resources */,
+				16BDC4AAEFD4BD0F9F282675 /* StoreStage.html in Resources */,
 				45ECD9E8EE6888748AC6D46E /* ThirdPartyNotices.txt in Resources */,
 				82E7112F0FCDD1CEB5A40E59 /* Unicorn-GPL2.txt in Resources */,
 				6B8A35576F3B6D86ACA87047 /* Unicorn-LGPL2.txt in Resources */,
