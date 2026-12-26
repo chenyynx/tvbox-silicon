@@ -548,11 +548,17 @@ struct MangaCover: View {
     var author = ""
     /// On a spine: no words in the drawn cover.
     var small = false
-    @State private var image: CGImage?
-    /// The cover that didn't come; the drawn one stays while it is asked for again.
+    /// The drawn cover while the picture loads too: on a shelf, where every book has its look.
+    var atOnce = false
+    @State private var loaded: CGImage?
     @State private var missing: String?
+    /// Covers that didn't come, and when: a book turned out on its shelf is another view of one just asked for, and
+    /// neither waits for it again nor asks again within a minute.
+    @MainActor private static var misses: [String: Date] = [:]
     private var key: String { source + "\n" + url }
-    private var draws: Bool { url.isEmpty || missing == key }
+    private var draws: Bool { atOnce || url.isEmpty || missing == key || Self.misses[key] != nil }
+    /// At hand already: in the first frame, not after one of the stand-in.
+    private var image: CGImage? { loaded ?? MangaCoverCache.shared.image(key) }
     var body: some View {
         #if os(tvOS)
         // One image cropped to the frame and never clipped, as PosterImage draws Watch Now's and Discover's covers: the
@@ -577,9 +583,10 @@ struct MangaCover: View {
     }
 
     private func load() async {
-        if let cached = MangaCoverCache.shared.image(key) { image = cached; return }
-        image = nil
+        if let cached = MangaCoverCache.shared.image(key) { loaded = cached; return }
+        loaded = nil
         guard !url.isEmpty else { return }
+        if let at = Self.misses[key], Date().timeIntervalSince(at) < 60 { missing = key; return }
         // Once more a little later: at launch a source may still be starting.
         for wait in [0.0, 4] {
             if wait > 0 { do { try await Task.sleep(for: .seconds(wait)) } catch { return } }
@@ -588,8 +595,13 @@ struct MangaCover: View {
             // the address the source rewrites it to.
             let found = await Self.image(source: source, url: url)
             guard !Task.isCancelled else { return }
-            if let found { image = found; missing = nil; return }
+            if let found {
+                Self.misses[key] = nil
+                if draws { withAnimation(.easeOut(duration: 0.25)) { loaded = found; missing = nil } } else { loaded = found }
+                return
+            }
             missing = key
+            if wait > 0 { Self.misses[key] = Date() }
         }
     }
 }

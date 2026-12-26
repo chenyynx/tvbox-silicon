@@ -79,19 +79,16 @@ struct ShelfVolume: Identifiable, Hashable {
 struct ShelfCover: View {
     let entry: ShelfVolume
     var small = false
-    @State private var broken: URL?
+    /// The drawn cover while the picture loads, too.
+    var atOnce = true
     var body: some View {
         switch entry.cover {
-        case .comic(let source, let url): MangaCover(source: source, url: url, title: entry.title, author: entry.detail, small: small)
+        case .comic(let source, let url): MangaCover(source: source, url: url, title: entry.title, author: entry.detail, small: small, atOnce: atOnce)
         case .book(let book):
             if small {
-                Group {
-                    if let request = book.coverRequest, broken != request.url {
-                        PosterImage(url: request.url, headers: request.headers, symbol: "book.closed", onFailure: { broken = request.url })
-                    } else { DrawnCover(title: book.name, wordless: true) }
-                }
-                .onDisappear { broken = nil }
-            } else { NovelCover(book: book) }
+                PosterImage(url: book.coverRequest?.url, headers: book.coverRequest?.headers ?? [:], symbol: "book.closed",
+                            drawn: DrawnCover(title: book.name, wordless: true), atOnce: atOnce)
+            } else { NovelCover(book: book, atOnce: atOnce) }
         }
     }
 }

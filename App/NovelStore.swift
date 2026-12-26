@@ -914,23 +914,11 @@ enum NovelPageColor: String, CaseIterable, Identifiable {
 /// A book cover from its source (with the headers it asks for); a titled placeholder when it has none.
 struct NovelCover: View {
     let book: NovelBook
-    /// The address that gave no picture: the drawn cover stands in until the card comes back on screen and asks again.
-    @State private var broken: URL?
+    /// The drawn cover while the picture loads too, not only when there is none: on a shelf, where every book has its look.
+    var atOnce = false
     var body: some View {
-        Group {
-            if let request = book.coverRequest, broken != request.url {
-                PosterImage(url: request.url, headers: request.headers, symbol: "book.closed", onFailure: { broken = request.url })
-            } else {
-                #if os(tvOS)
-                // As one picture: the card button lifts the first image in its label, and a cover drawn from shapes and
-                // text stayed flat under focus, so the book didn't look selected.
-                TVCoverImage(image: DrawnCover.picture(title: book.name, author: book.author))
-                #else
-                DrawnCover(title: book.name, author: book.author)
-                #endif
-            }
-        }
-        .onDisappear { broken = nil }
+        PosterImage(url: book.coverRequest?.url, headers: book.coverRequest?.headers ?? [:], symbol: "book.closed",
+                    drawn: DrawnCover(title: book.name, author: book.author), atOnce: atOnce)
         // An audiobook (#1130) is told from the text of the same title by a headphones mark.
         .coverOverlay(alignment: .bottomTrailing) {
             if book.isAudio {
