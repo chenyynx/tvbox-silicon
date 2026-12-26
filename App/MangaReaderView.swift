@@ -560,14 +560,17 @@ struct MangaReaderView: View {
                     MangaWaitNote().padding(.horizontal, 32)
                 }
             }
-            #if !os(tvOS)
-            // Upscale Pages' model: its download, a failure with Try Again, and a moment's word once it's here.
+            // The models' download, a failure with Try Again, and a moment's word once they're here.
             MangaUpscaleModelBanner(colors: model.coloring.on)
+                #if os(tvOS)
+                .padding(.bottom, chrome ? 190 : 48)
+                .allowsHitTesting(false)
+                #else
                 .padding(.bottom, chrome ? 160 + musicRoom : 24)
+                #endif
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .animation(.smooth(duration: 0.2), value: chrome)
                 .animation(ContinuousMotion.settle, value: musicRoom)
-            #endif
             if let message = model.coloring.message {
                 Text(message).font(.footnote.weight(.medium)).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(4)
                     .padding(.horizontal, 16).padding(.vertical, 10)
@@ -611,7 +614,12 @@ struct MangaReaderView: View {
         .onChange(of: chrome, initial: true) { _, shown in store.readerChromeVisible = shown }
         #endif
         #if os(tvOS)
-        .onExitCommand { if chrome { close() } else { withAnimation { chrome = true } } }
+        // Back puts the bar away first, as in the player, then leaves. With no pages to read there is only leaving.
+        .onExitCommand {
+            if chrome, !model.loaded.isEmpty, model.failure == nil { withAnimation(.smooth(duration: 0.2)) { chrome = false } } else { close() }
+        }
+        .modifier(TVReaderBarTimer(shown: chrome && !model.loaded.isEmpty && model.failure == nil && !model.opening && !model.coloring.asks && !model.coloring.needsKey,
+                                   soon: model.autoAdvance) { withAnimation(.smooth) { chrome = false } })
         .modifier(MangaReaderFocus(chrome: chrome, ready: !model.loaded.isEmpty))
         // From a scrolled page or one of the bar's own buttons; the paged readers answer it themselves.
         .onPlayPauseCommand { withAnimation(.smooth(duration: 0.2)) { chrome.toggle() } }
@@ -665,6 +673,30 @@ struct MangaReaderView: View {
 }
 
 #if os(tvOS)
+/// Puts a reader's bar away when the remote rests: 5 seconds after its last move, or 1.5 after `soon` changed (automatic
+/// reading started or paused, which is what the bar was opened for). While the bar is up Left and Right move along it, so
+/// one that stayed left no way to turn a page. Not with VoiceOver, whose listener may still be hearing what a button does.
+struct TVReaderBarTimer: ViewModifier {
+    let shown: Bool, soon: Bool
+    let hide: () -> Void
+    @State private var moves = 0
+    @State private var quick = false
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in if shown { quick = false; moves += 1 } }
+            .onChange(of: soon) { quick = true; moves += 1 }
+            .onChange(of: shown) { quick = false }
+            .task(id: "\(shown)-\(moves)") {
+                guard shown, !UIAccessibility.isVoiceOverRunning else { return }
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "qaMangaChrome") { return }
+                #endif
+                do { try await Task.sleep(for: .seconds(quick ? 1.5 : 5)) } catch { return }
+                hide()
+            }
+    }
+}
+
 /// Has tvOS look again for what the remote can reach. The reader opens with nothing to focus while its pages load, and
 /// tvOS then never noticed the pages, nor the bar's buttons as it came up: the paged readers kept turning pages under
 /// the bar and the scrolled one didn't move at all.
@@ -1996,9 +2028,7 @@ private struct MangaReaderChrome: View {
                 } label: {
                     Label(L10n.text("Upscale Pages"), menuIcon: "wand.and.sparkles")
                 }
-                if MangaColorModel.available {
-                    Menu { MangaColoringEnginePicker(coloring: model.coloring).pickerStyle(.inline) } label: { Label(L10n.text("AI Coloring"), menuIcon: "paintpalette") }
-                }
+                Menu { MangaColoringEnginePicker(coloring: model.coloring).pickerStyle(.inline) } label: { Label(L10n.text("AI Coloring"), menuIcon: "paintpalette") }
             // A fixed glyph opens the menu, not the mode's own arrow: the compact arrows read as download or eject, so viewers
             // never found the switch (#3844). The menu holds the page layout switches too, and rectangle.split.2x1 and
             // book.pages are two of them, so it wears the settings sliders. The current mode is the menu's checkmark;
