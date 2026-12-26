@@ -733,9 +733,9 @@ struct MangaShelfRow<Content: View>: View {
     @Environment(\.openRoute) private var openRoute
 
     #if os(tvOS)
-    private let gutter = Layout.gutter
+    var gutter = Layout.gutter
     #else
-    private let gutter = DiscoverLayout.gutter
+    var gutter = DiscoverLayout.gutter
     #endif
 
     var body: some View {
@@ -749,7 +749,7 @@ struct MangaShelfRow<Content: View>: View {
         }
         #else
         VStack(alignment: .leading, spacing: 0) {
-            WatchNowPhoneHeading(title: title, route: route)
+            WatchNowPhoneHeading(title: title, route: route, gutter: gutter)
             row
         }
         #endif
@@ -775,7 +775,7 @@ struct MangaShelfRow<Content: View>: View {
 /// Shelves that only open comics keep the default link; others can add their own content (a removal menu, say).
 extension MangaShelfRow where Content == MangaComicLink {
     init(title: String, comics: [MangaComic], captions: [String: String] = [:], showsSource: Bool = false,
-         newChapters: [String: Int] = [:], remainingChapters: [String: Int] = [:], route: Route? = nil) {
+         newChapters: [String: Int] = [:], remainingChapters: [String: Int] = [:], route: Route? = nil, gutter: CGFloat? = nil) {
         self.title = title
         self.comics = comics
         self.captions = captions
@@ -783,6 +783,7 @@ extension MangaShelfRow where Content == MangaComicLink {
         self.newChapters = newChapters
         self.remainingChapters = remainingChapters
         self.route = route
+        if let gutter { self.gutter = gutter }
         self.link = { comic in MangaComicLink(comic: comic, caption: captions[comic.identity], showsSource: showsSource,
                                                newChapters: newChapters[comic.identity] ?? 0,
                                                remainingChapters: remainingChapters[comic.identity] ?? 0) }
