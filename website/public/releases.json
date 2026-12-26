@@ -5,6 +5,8 @@
       "build": 106,
       "date": "2026-12-27",
       "links": {
+        "macos": "https://download.getmegaportal.com/yingxia/1.8.67/Yingxia-1.8.67-macos-arm64.dmg",
+        "macos-x86_64": "https://download.getmegaportal.com/yingxia/1.8.67/Yingxia-1.8.67-macos-x86_64.dmg",
         "ios": "https://yingxia.getmegaportal.com/#install-ios",
         "tvos": "https://yingxia.getmegaportal.com/#install-tv"
       },
@@ -104,31 +106,31 @@
             "ko": "Apple TV"
           },
           "detail": {
-            "en": "Year in Review now plays on Apple TV, and the store's shirts turn by themselves. In comics the remote reaches every book and reader button, and the controls hide when you're done with them. You can edit the words of a subtitle search.",
-            "zh-Hans": "Apple TV 上也能播放“年度回顾”，商店里的 T 恤会自动转动。看漫画时，遥控器可以选中每一本书和阅读器的每个按钮，用完后控制栏会自动隐藏。搜索字幕时可以修改关键词。",
-            "zh-Hant": "Apple TV 上也能播放「年度回顧」，商店裡的 T 恤會自動轉動。看漫畫時，遙控器可以選取每一本書和閱讀器的每個按鈕，用完後控制列會自動隱藏。搜尋字幕時可以修改關鍵字。",
-            "ja": "「年間まとめ」を Apple TV でも再生でき、ストアの T シャツは自動で回ります。マンガでは、リモコンですべての本とリーダーのボタンを選べ、使い終わったコントロールは自動で隠れます。字幕を検索する言葉も変更できます。",
-            "ko": "Apple TV에서도 '올해 돌아보기'를 재생할 수 있고, 스토어의 티셔츠가 저절로 돌아갑니다. 만화에서는 리모컨으로 모든 책과 리더의 버튼을 선택할 수 있으며, 다 쓴 컨트롤은 자동으로 숨겨집니다. 자막을 검색할 때 검색어를 바꿀 수 있습니다."
+            "en": "Year in Review now plays on Apple TV. In comics the remote reaches every book and reader button, and the controls hide when you're done with them. You can edit the words of a subtitle search.",
+            "zh-Hans": "Apple TV 上也能播放“年度回顾”。看漫画时，遥控器可以选中每一本书和阅读器的每个按钮，用完后控制栏会自动隐藏。搜索字幕时可以修改关键词。",
+            "zh-Hant": "Apple TV 上也能播放「年度回顧」。看漫畫時，遙控器可以選取每一本書和閱讀器的每個按鈕，用完後控制列會自動隱藏。搜尋字幕時可以修改關鍵字。",
+            "ja": "「年間まとめ」を Apple TV でも再生できます。マンガでは、リモコンですべての本とリーダーのボタンを選べ、使い終わったコントロールは自動で隠れます。字幕を検索する言葉も変更できます。",
+            "ko": "Apple TV에서도 '올해 돌아보기'를 재생할 수 있습니다. 만화에서는 리모컨으로 모든 책과 리더의 버튼을 선택할 수 있으며, 다 쓴 컨트롤은 자동으로 숨겨집니다. 자막을 검색할 때 검색어를 바꿀 수 있습니다."
           },
           "platforms": [
             "tvos"
           ]
         },
         {
-          "symbol": "bag",
+          "symbol": "calendar",
           "title": {
-            "en": "Store and Year in Review",
-            "zh-Hans": "商店与年度回顾",
-            "zh-Hant": "商店與年度回顧",
-            "ja": "ストアと年間まとめ",
-            "ko": "스토어와 올해 돌아보기"
+            "en": "Year in Review",
+            "zh-Hans": "年度回顾",
+            "zh-Hant": "年度回顧",
+            "ja": "年間まとめ",
+            "ko": "올해 돌아보기"
           },
           "detail": {
-            "en": "On the Mac you can now pull and turn the store's shirts in 3D, and Year in Review plays in the window. Tap I Want One if you'd like the T-shirt to go on sale. Sharing your year earns 10 points once someone opens the link.",
-            "zh-Hans": "现在在 Mac 上也能以 3D 拉动和转动商店里的 T 恤，“年度回顾”会直接在窗口里播放。想要 T 恤的话，点一下“我想要”。分享你的年度回顾，有人打开链接后可得 10 积分。",
-            "zh-Hant": "現在在 Mac 上也能以 3D 拉動和轉動商店裡的 T 恤，「年度回顧」會直接在視窗裡播放。想要 T 恤的話，點一下「我想要」。分享你的年度回顧，有人打開連結後可得 10 積分。",
-            "ja": "Mac でも、ストアの T シャツを 3D で引っ張ったり回したりでき、「年間まとめ」はウインドウの中で再生されます。T シャツの発売を希望する方は「ほしい」を押してください。年間まとめを共有すると、だれかがリンクを開いたときに 10 ポイントもらえます。",
-            "ko": "이제 Mac에서도 스토어의 티셔츠를 3D로 당기고 돌려 볼 수 있고, '올해 돌아보기'가 창 안에서 재생됩니다. 티셔츠가 출시되길 바란다면 '갖고 싶어요'를 누르세요. 올해 돌아보기를 공유하고 누군가 링크를 열면 10포인트를 받습니다."
+            "en": "On the Mac, Year in Review now plays in the window. Sharing your year earns 10 points once someone opens the link.",
+            "zh-Hans": "在 Mac 上，“年度回顾”现在会直接在窗口里播放。分享你的年度回顾，有人打开链接后可得 10 积分。",
+            "zh-Hant": "在 Mac 上，「年度回顧」現在會直接在視窗裡播放。分享你的年度回顧，有人打開連結後可得 10 積分。",
+            "ja": "Mac では、「年間まとめ」がウインドウの中で再生されるようになりました。年間まとめを共有すると、だれかがリンクを開いたときに 10 ポイントもらえます。",
+            "ko": "이제 Mac에서 '올해 돌아보기'가 창 안에서 재생됩니다. 올해 돌아보기를 공유하고 누군가 링크를 열면 10포인트를 받습니다."
           },
           "platforms": [
             "macos",
