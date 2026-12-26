@@ -20,6 +20,8 @@ struct ShelfVolume: Identifiable, Hashable {
     var fraction = 0.0
     var started = false
     var isAudio = false
+    /// Set to show its Bangumi score.
+    var scored: ReadingCommunity.Book?
     var count: (read: Int, total: Int)? { if let read, let total { (read, total) } else { nil } }
 }
 
@@ -51,7 +53,7 @@ struct ShelfVolume: Identifiable, Hashable {
         case .comic(let source, let url): return await MangaCover.sharp(source: source, url: url, width: width)
         case .book(let book):
             guard let request = book.coverRequest else { return kept }
-            return await PosterPalette.image(request.url, headers: request.headers)
+            return await PosterPalette.image(request.url, headers: request.headers, pixels: Int(width * 1.5))
         }
     }
 }

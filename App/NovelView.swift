@@ -130,7 +130,7 @@ struct NovelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
                     if featuredStyle != .off, featured.count > 2, store.currentExplore != nil {
-                        MangaFeatured(comics: featured.map { ShelfVolume(id: $0.id, title: $0.name, detail: $0.author, cover: .book($0)) }, style: featuredStyle,
+                        MangaFeatured(comics: featured.map { ShelfVolume(id: $0.id, title: $0.name, detail: $0.author, cover: .book($0), scored: .init($0)) }, style: featuredStyle,
                                       width: proxy.size.width, above: proxy.safeAreaInsets.top, page: tint) { volume in
                             AnyView(Group { if let book = featured.first(where: { $0.id == volume.id }) { NovelDetailView(book: book) } })
                         } tell: { volume in

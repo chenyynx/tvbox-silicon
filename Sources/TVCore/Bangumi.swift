@@ -28,6 +28,8 @@ public enum Bangumi {
         /// 0 when Bangumi doesn't know.
         public var chapters: Int
         public var volumes: Int
+        /// Its cover at full size, often larger than a source's.
+        public var cover: URL?
 
         init?(_ object: [String: Any]) {
             guard let id = object["id"] as? Int else { return nil }
@@ -51,6 +53,7 @@ public enum Bangumi {
             votes = rating?["total"] as? Int ?? 0
             chapters = object["eps"] as? Int ?? 0
             volumes = object["volumes"] as? Int ?? 0
+            cover = ((object["images"] as? [String: Any])?["large"] as? String).flatMap(URL.init).flatMap { $0.scheme == "https" ? $0 : nil }
         }
     }
 
@@ -172,6 +175,19 @@ public struct BangumiUser: Codable, Sendable, Equatable {
     public init(token: String, username: String, nickname: String) { self.token = token; self.username = username; self.nickname = nickname }
 }
 
+/// What the account page shows of the reader: their picture, how many books they have in each state, and those they read now.
+public struct BangumiOverview: Sendable, Equatable {
+    public struct Entry: Sendable, Equatable, Identifiable {
+        public var id: Int
+        public var title: String
+        public var cover: URL?
+        public var collection: Bangumi.Collection
+    }
+    public var avatar: URL?
+    public var counts: [Bangumi.Status: Int] = [:]
+    public var reading: [Entry] = []
+}
+
 public protocol BangumiUserStore: Sendable {
     func load() -> BangumiUser?
     /// Nil removes it.
@@ -222,7 +238,7 @@ public actor BangumiClient {
             return BangumiClient(store: MemoryBangumiUserStore(name.map { BangumiUser(token: "qa", username: $0, nickname: $0) }))
         }
         #endif
-        return BangumiClient()
+        return BangumiClient(scores: URL.cachesDirectory.appending(path: "bangumi-scores.json"))
     }()
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
@@ -247,9 +263,70 @@ public actor BangumiClient {
     private var found: [String: Bangumi.Subject?] = [:]
     private var finding: [String: Task<Bangumi.Subject?, Error>] = [:]
 
-    public init(store: BangumiUserStore = KeychainBangumiUserStore(), transport: @escaping Transport = { try await URLSession.shared.data(for: $0) }) {
-        self.store = store; self.transport = transport
+    /// `scores`: the file the covers' scores are remembered in; nil keeps them for this launch only.
+    public init(store: BangumiUserStore = KeychainBangumiUserStore(), scores: URL? = nil, transport: @escaping Transport = { try await URLSession.shared.data(for: $0) }) {
+        self.store = store; scoreFile = scores; self.transport = transport
     }
+
+    // MARK: Covers' scores
+
+    struct Rated: Codable { var score: Double; var at: Date }
+    private let scoreFile: URL?
+    private var rated: [String: Rated]?
+    private var asking = 0, failed = 0, ticket = 0
+    private var line: [Int] = []
+    private var restUntil = Date.distantPast
+    private var saving: Task<Void, Never>?
+    static let scoreAge: TimeInterval = 7 * 24 * 3600, scoreLimit = 4000, asksAtOnce = 4
+
+    /// A cover's score; 0 when Bangumi has none. Remembered for a week, four asked for at a time in the order they came, and
+    /// after three failures in a row none for half a minute: a page of covers must not flood Bangumi. Cancelled with the cover that wanted it, while it still waits.
+    public func score(_ book: ReadingCommunity.Book) async throws -> Double {
+        let key = book.key
+        if let known = known(key) { return known }
+        ticket += 1
+        let mine = ticket
+        line.append(mine)
+        do {
+            defer { line.removeAll { $0 == mine } }
+            while asking >= Self.asksAtOnce || line.first != mine { try await Task.sleep(for: .milliseconds(60)) }
+        }
+        if let known = known(key) { return known }
+        guard Date() >= restUntil else { throw Failure.server(0) }
+        asking += 1
+        defer { asking -= 1 }
+        do {
+            let score = try await subject(book)?.score ?? 0
+            rated?[key] = Rated(score: score, at: Date())
+            saveScores()
+            failed = 0
+            return score
+        } catch {
+            failed += 1
+            if failed >= 3 { failed = 0; restUntil = Date().addingTimeInterval(30) }
+            throw error
+        }
+    }
+    private func known(_ key: String) -> Double? {
+        if rated == nil {
+            let kept = scoreFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([String: Rated].self, from: $0) } ?? [:]
+            rated = kept.filter { Date().timeIntervalSince($0.value.at) < Self.scoreAge }
+        }
+        if let subject = found[key] { return subject?.score ?? 0 }
+        return rated?[key]?.score
+    }
+    private func saveScores() {
+        guard let scoreFile, saving == nil else { return }
+        saving = Task {
+            try? await Task.sleep(for: .seconds(3))
+            saving = nil
+            var all = rated ?? [:]
+            if all.count > Self.scoreLimit { all = Dictionary(uniqueKeysWithValues: all.sorted { $0.value.at > $1.value.at }.prefix(Self.scoreLimit).map { ($0.key, $0.value) }) }
+            try? JSONEncoder().encode(all).write(to: scoreFile, options: .atomic)
+        }
+    }
+
+    // MARK: The account
 
     public var user: BangumiUser? {
         if let cached { return cached }
@@ -304,6 +381,38 @@ public actor BangumiClient {
         if status == 404 { return nil }
         try check(status)
         return Self.object(data).flatMap(Bangumi.Collection.init)
+    }
+
+    /// The signed-in reader's page. A part Bangumi doesn't answer is left out.
+    public func overview() async throws -> BangumiOverview {
+        guard let user else { throw Failure.signedOut }
+        let home = "v0/users/" + (user.username.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? user.username)
+        async let person = call(home, token: user.token)
+        async let reading = shelf(home, .reading, limit: 20, token: user.token)
+        async let finished = shelf(home, .finished, limit: 1, token: user.token)
+        async let planned = shelf(home, .planned, limit: 1, token: user.token)
+        var overview = BangumiOverview()
+        if let (data, status) = try? await person, status == 200, let images = Self.object(data)?["avatar"] as? [String: Any] {
+            overview.avatar = (images["large"] as? String).flatMap(URL.init)
+        }
+        let now = try await reading
+        overview.reading = now.entries
+        overview.counts[.reading] = now.total
+        overview.counts[.finished] = try? await finished.total
+        overview.counts[.planned] = try? await planned.total
+        return overview
+    }
+    private func shelf(_ home: String, _ status: Bangumi.Status, limit: Int, token: String) async throws -> (total: Int, entries: [BangumiOverview.Entry]) {
+        let (data, answer) = try await call(home + "/collections", query: "subject_type=1&type=\(status.rawValue)&limit=\(limit)", token: token)
+        try check(answer)
+        guard let object = Self.object(data) else { throw Failure.server(answer) }
+        let entries = (object["data"] as? [[String: Any]] ?? []).compactMap { row -> BangumiOverview.Entry? in
+            guard let subject = row["subject"] as? [String: Any], let id = subject["id"] as? Int, let collection = Bangumi.Collection(row) else { return nil }
+            let name = subject["name_cn"] as? String ?? ""
+            return .init(id: id, title: name.isEmpty ? subject["name"] as? String ?? "" : name,
+                         cover: ((subject["images"] as? [String: Any])?["common"] as? String).flatMap(URL.init), collection: collection)
+        }
+        return (object["total"] as? Int ?? entries.count, entries)
     }
 
     /// Adds it to the collection, or changes only what is named in `fields`.
